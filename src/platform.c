@@ -185,38 +185,6 @@ int window_read_palette( unsigned *rgb )
     return 1;
 }
 
-// Read window pixels into an ARGB buffer.
-int window_readback( unsigned *argb, int width, int height )
-{
-    struct Window *w = SDL_AmigaWindowAddr( );
-    if ( !w || !argb )
-        return 0;
-    if ( w->Width - w->BorderLeft - w->BorderRight != width ||
-         w->Height - w->BorderTop - w->BorderBottom != height )
-        return 0;
-    {
-        unsigned palette[256];
-        if ( window_read_palette( palette ) )
-        {
-            /* ReadPixelArray on this P96 LUT8 driver reports success without a
-      usable RGB conversion or pen array. ReadPixel returns the displayed pen.
-      This slow path runs only in the native readback diagnostic. */
-            int x, y;
-            for ( y = 0; y < height; y++ )
-                for ( x = 0; x < width; x++ )
-                {
-                    ULONG pen = ReadPixel( w->RPort, x, y );
-                    if ( pen >= 256 )
-                        return 0;
-                    argb[y * width + x] = palette[pen];
-                }
-            return 1;
-        }
-    }
-    return ReadPixelArray( argb, 0, 0, width * 4, w->RPort, 0, 0, width, height, RECTFMT_ARGB ) ==
-           (unsigned)(width*height);
-}
-
 // Read the width and height of the window client area.
 void window_client_size( int *width, int *height )
 {
@@ -363,24 +331,6 @@ static void display_info( Hardware *h )
         line( h, INFO_SYSTEM, "Screen pixel format: not reported by CGX" );
 }
 
-// Report free memory and the largest available block.
-void memory_available( unsigned *free_bytes, unsigned *largest_block )
-{
-    *free_bytes = AvailMem( MEMF_ANY );
-    *largest_block = AvailMem( MEMF_ANY | MEMF_LARGEST );
-}
-
-// Record free and contiguous Chip and Fast RAM.
-void memory_snapshot( MemorySnapshot *out )
-{
-    out->chip = AvailMem( MEMF_CHIP );
-    out->chip_largest = AvailMem( MEMF_CHIP | MEMF_LARGEST );
-    out->fast = AvailMem( MEMF_FAST );
-    out->fast_largest = AvailMem( MEMF_FAST | MEMF_LARGEST );
-}
-/* The benchmark needs at most 16 simultaneous planes. Copy the largest
-   public chunks while the classic Exec memory lists are stable. */
-
 // Measure the public memory blocks available for allocation.
 void public_memory_blocks( unsigned *bytes, unsigned blocks[MEMORY_BLOCK_COUNT] )
 {
@@ -411,46 +361,6 @@ void public_memory_blocks( unsigned *bytes, unsigned blocks[MEMORY_BLOCK_COUNT] 
     }
     Permit( );
 }
-/* Diagnostic only. Exec task stacks grow down. Never paint the current
-   frame, the active caller frames, or memory outside the reported stack. */
-static volatile ULONG *stack_low, *stack_painted_end;
-static ULONG stack_top;
-#define STACK_MARK 0xb5c37a91UL
-
-// Initialize stack usage measurement.
-int stack_probe_start( void )
-{
-    struct Task *task = FindTask( NULL );
-    ULONG sp, lo = (ULONG)task->tc_SPLower, hi = (ULONG)task->tc_SPUpper;
-    volatile ULONG *p;
-    __asm__ volatile( "move.l %%sp,%0" : "=r"( sp ) );
-    if ( sp <= lo || sp >= hi || sp - lo < 2048 )
-        return 0;
-    stack_low = (volatile ULONG *)((lo+3)&~3UL);
-    stack_painted_end = (volatile ULONG *)((sp-512)&~3UL);
-    stack_top = hi;
-    for ( p = stack_low; p < stack_painted_end; p++ )
-        *p = STACK_MARK ^ (ULONG)p;
-    return 1;
-}
-
-// Return the capacity of the probed stack.
-unsigned stack_probe_capacity( void )
-{
-    return stack_low ? stack_top - (ULONG)stack_low : 0;
-}
-
-// Report the observed stack use.
-unsigned stack_probe_used( void )
-{
-    volatile ULONG *p = stack_low;
-    if ( !p )
-        return 0;
-    while ( p < stack_painted_end && *p == (STACK_MARK^(ULONG)p) )
-        p++;
-    return stack_top - (ULONG)p;
-}
-
 // Check for a break request from the console.
 int console_break_requested( void )
 {

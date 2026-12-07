@@ -23,7 +23,7 @@ the GNU Lesser General Public License, version 2.1 or later.
 This release uses the LGPL version 3 option for SDL. See
 Licenses/LGPL-3.0.txt and Licenses/GPL-3.0.txt.
 Upstream port: https://github.com/AmigaPorts/libSDL12
-Source and SDK used for build 65:
+SDL source, SDK and build instructions:
 https://github.com/DrUiD-of-HaCra/SDL12-RTG/releases/tag/1.2.14-r1
 
 GCC runtime

@@ -1,174 +1,131 @@
 param (
-    [ValidateSet( '68020', '68030', '68040', '68060' )][string]$Cpu = '68020',
     [string]$DevRoot = $env:AMIGA_DEV_ROOT,
-    [string]$SdlRoot,
-    [switch]$Reproduce65
+    [ValidateSet( '68020', '68030', '68040', '68060' )][string]$Cpu = '68020',
+    [string]$SdlRoot
 )
 $ErrorActionPreference = 'Stop'
 if ( !$DevRoot )
 {
-    throw 'Supply -DevRoot or set AMIGA_DEV_ROOT to the directory containing toolchain and sdk.'
+    throw 'Set -DevRoot or AMIGA_DEV_ROOT to the directory containing toolchain and sdk.'
 }
-if ( $Reproduce65 -and $Cpu -ne '68020' )
-{
-    throw 'Build 65 targets the 68020. Omit -Reproduce65 for other CPU variants.'
-}
-$DevRoot = (Resolve-Path -LiteralPath $DevRoot).Path
+$dev = (Resolve-Path -LiteralPath $DevRoot).Path
 if ( $SdlRoot )
 {
     $SdlRoot = (Resolve-Path -LiteralPath $SdlRoot).Path
 }
-$bin = Join-Path $DevRoot 'toolchain\bin'
-$sdk = Join-Path $DevRoot 'sdk'
-if ( !(Test-Path -LiteralPath "$bin/m68k-amigaos-g++.exe") )
-{
-    throw 'Set -DevRoot to the directory containing toolchain and sdk.'
-}
+$bin = Join-Path $dev 'toolchain/bin'
 $env:PATH = "$bin;" + $env:PATH
+
+# Find an offline or cached input, otherwise fetch and verify the pinned file.
+function Get-InputFile( $name, $url, $digest, $local )
+{
+    $file = Join-Path $inputDir $name
+    if ( $local )
+    {
+        $file = Join-Path $local $name
+    }
+    elseif ( !(Test-Path -LiteralPath $file) -or (Get-FileHash $file).Hash -ne $digest )
+    {
+        Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile "$file.part"
+        if ( (Get-FileHash "$file.part").Hash -ne $digest )
+        {
+            throw "Unexpected SHA-256 for $name"
+        }
+        Move-Item -LiteralPath "$file.part" -Destination $file -Force
+    }
+    if ( (Get-FileHash $file).Hash -ne $digest )
+    {
+        throw "Unexpected SHA-256 for $file"
+    }
+    return $file
+}
+
+# Stop at the first compiler, linker or extractor error.
+function Invoke-BuildTool( $tool, [string[]]$arguments )
+{
+    & $tool @arguments
+    if ( $LASTEXITCODE -ne 0 )
+    {
+        throw "$tool exited with code $LASTEXITCODE"
+    }
+}
+
 Push-Location $PSScriptRoot
 try
 {
-    New-Item -ItemType Directory -Force build | Out-Null
+    $inputDir = (New-Item -ItemType Directory -Force build/inputs).FullName
     $lock = [IO.File]::Open( "$PSScriptRoot/build/build.lock", 'OpenOrCreate', 'Write', 'None' )
-    try
+    $dhry = Get-InputFile 'dhry-c' 'https://www.netlib.org/benchmark/dhry-c' '038a7e9169787125c3451a6c941f3aca5db2d2f3863871afcdce154ef17f4e3e' $env:DRUIDFIRE_BENCHMARK_INPUTS
+    $whet = Get-InputFile 'whets.c' 'https://www.roylongbottom.org.uk/whets.c' '8a460024b3a77ba78606e8b95d967520727da450d64b8cf0232ce30528228007' $env:DRUIDFIRE_BENCHMARK_INPUTS
+    if ( !$SdlRoot )
     {
-        if ( !$SdlRoot )
-        {
-            $SdlRoot = & python tools/sdl-sdk.py
-            if ( $LASTEXITCODE -ne 0 )
-            {
-                throw 'SDL12-RTG SDK preparation failed.'
-            }
-        }
-        & python tools/benchmark-inputs.py
-        if ( $LASTEXITCODE -ne 0 )
-        {
-            throw 'Benchmark source preparation failed.'
-        }
-        & python prepare-vendor.py
-        if ( $LASTEXITCODE -ne 0 )
-        {
-            throw 'Vendor preparation failed'
-        }
-        $base = @('-O2', "-mcpu=$Cpu", '-mhard-float', '-mcrt=nix20', '-fno-lto', '-D_HAVE_STDINT_H', "-DBENCH_CPU=$Cpu")
-        $cfiles = @('src/platform.c', 'src/kernels.c', 'vendor/dhrystone/adapted.c', 'vendor/dhrystone/dhry_2.c', 'vendor/whetstone/adapted.c', 'vendor/whetstone/single.c')
-        $inputs = @('build.ps1', 'prepare-vendor.py', 'vendor/dhrystone/dhry.h') + $cfiles
-        $inputs += Get-ChildItem src, tests -File | Where-Object {
-            $_.Extension -eq '.h' -or $_.Name -eq 'main.cpp'
-        } | ForEach-Object {
-            $_.Directory.Name+'/' + $_.Name
-        }
-        $manifest = foreach ( $path in ($inputs | Sort-Object -Unique) )
-        {
-            "$path $((Get-FileHash -LiteralPath $path).Hash)"
-        }
-        $stream = [IO.MemoryStream]::new( [Text.Encoding]::UTF8.GetBytes( ($manifest -join "`n") ) )
-        try
-        {
-            $revision = (Get-FileHash -InputStream $stream).Hash.Substring( 0, 12 ).ToLowerInvariant( )
-        }
-        finally
-        {
-            $stream.Dispose( )
-        }
-        $counter = "$PSScriptRoot/build/build-number.txt"
-        if ( !(Test-Path -LiteralPath $counter) )
-        {
-            [IO.File]::WriteAllText( $counter, "65" )
-        }
-        $number = 1 + [long]::Parse( [IO.File]::ReadAllText( $counter ).Trim( ) )
-        $date = [DateTime]::UtcNow.ToString( 'yyyy-MM-dd HH:mm:ss UTC', [Globalization.CultureInfo]::InvariantCulture )
-        if ( $Reproduce65 )
-        {
-            $number = 65
-            $date = '2026-12-07 02:02:17 UTC'
-            $revision = '05d3ea583e6e'
-        }
-        @("#define DRUIDFIRE_BUILD $number", "#define DRUIDFIRE_DATE `"$date`"", "#define DRUIDFIRE_REVISION `"$revision`"") | Set-Content build/build-info.h -Encoding Ascii
-        $objects = @()
-        for ( $i = 0; $i -lt $cfiles.Count; $i++ )
-        {
-            $obj = "build/part$i.o"
-            $objects += $obj
-            $extra = @()
-            if ( $i -ge 2 )
-            {
-                $extra = @('-fno-inline', '-fno-ipa-cp', '-fno-ipa-sra', '-fno-tree-loop-optimize', '-fno-tree-dce', '-fno-builtin', '-Wno-implicit-function-declaration', '-Wno-implicit-int', '-Wno-int-conversion')
-            }
-            & "$bin\m68k-amigaos-gcc.exe" @base @extra "-I$SdlRoot/include" "-I$sdk\include" -std=gnu89 -include string.h -c $cfiles[$i] -o $obj
-            if ( $LASTEXITCODE -ne 0 )
-            {
-                throw "Compilation failed: $($cfiles[$i])"
-            }
-        }
-        # Both front ends share the workload objects, build number and source revision.
-        foreach ( $program in 'DruidFire', 'DruidFireCLI' )
-        {
-            $frontEnd = 'build/main.o'
-            $defines = @()
-            if ( $program -eq 'DruidFireCLI' )
-            {
-                $frontEnd = 'build/cli.o'
-                $defines = @('-DDRUIDFIRE_CLI')
-            }
-            & "$bin/m68k-amigaos-g++.exe" @base @defines -g -std=c++17 -fno-exceptions -fno-rtti -Ibuild "-I$SdlRoot/include" "-I$sdk/include" -c src/main.cpp -o $frontEnd
-            if ( $LASTEXITCODE -ne 0 )
-            {
-                throw "Compilation failed: $program"
-            }
-            & "$bin/m68k-amigaos-g++.exe" @base $frontEnd @objects "$SdlRoot/lib/libSDL.a" "-L$sdk/lib" -lm '-Wl,--gc-sections' -o "build/$program.debug"
-            if ( $LASTEXITCODE -ne 0 )
-            {
-                throw "Link failed: $program"
-            }
-            & "$bin/m68k-amigaos-strip.exe" -o "build/$program.new" "build/$program.debug"
-            if ( $LASTEXITCODE -ne 0 )
-            {
-                throw "Strip failed: $program"
-            }
-        }
-        if ( $Reproduce65 )
-        {
-            $releaseHashes = @{
-                DruidFire = 'BB54B599D8DBFB88F4C12B9696FD59BD4F331255B4AEF87AFB15C2D767983276'
-                DruidFireCLI = 'A770BFA085CB7F8A28892BF01960CBFFF52E6D196E87E1FD25DF97E91AC614E8'
-            }
-            foreach ( $program in $releaseHashes.Keys )
-            {
-                if ( (Get-FileHash -LiteralPath "build/$program.new").Hash -ne $releaseHashes[$program] )
-                {
-                    throw "$program differs from the archived build 65 executable."
-                }
-            }
-        }
-        # Commit the number before publishing so an interrupted publish cannot reuse it.
-        if ( !$Reproduce65 )
-        {
-            [IO.File]::WriteAllText( "$counter.new", "$number`n" )
-            [IO.File]::Replace( "$counter.new", $counter, [NullString]::Value )
-        }
-        foreach ( $program in 'DruidFire', 'DruidFireCLI' )
-        {
-            $staged = "$PSScriptRoot/build/$program.new"
-            $output = "$PSScriptRoot/build/$program"
-            if ( [IO.File]::Exists( $output ) )
-            {
-                [IO.File]::Replace( $staged, $output, [NullString]::Value )
-            }
-            else
-            {
-                [IO.File]::Move( $staged, $output )
-            }
-        }
-        Write-Host "Built DruidFire and DruidFireCLI #$number ($revision, $date) for $Cpu + FPU."
+        $zip = Get-InputFile 'SDL12-RTG-1.2.14-r1.zip' 'https://github.com/DrUiD-of-HaCra/SDL12-RTG/releases/download/1.2.14-r1/SDL12-RTG.zip' 'abf9356fe5c0657544a63bff7b7582a50a797cfa641be0b9408ea0ef5a322311'
+        Invoke-BuildTool 'tar.exe' @( '-xf', $zip, '-C', $inputDir, 'SDL12-RTG/include', 'SDL12-RTG/lib/libSDL.a' )
+        $SdlRoot = Join-Path $inputDir 'SDL12-RTG'
     }
-    finally
+    # Read the Netlib shell archive as text. Only extract its three C inputs.
+    $archive = [IO.File]::ReadAllLines( $dhry )
+    foreach ( $name in 'dhry.h', 'dhry_1.c', 'dhry_2.c' )
     {
-        $lock.Dispose( )
+        $end = "//GO.SYSIN DD $name"
+        $first = [Array]::IndexOf( $archive, "sed >$name <<'$end' 's/^-//'" ) + 1
+        $last = [Array]::IndexOf( $archive, $end )
+        if ( $first -eq 0 -or $last -le $first )
+        {
+            throw "Missing $name in Dhrystone archive"
+        }
+        $archive[$first..($last-1)] -replace '^-', '' | Set-Content "build/$name" -Encoding ASCII
     }
+    # These line ranges refer to the exact upstream inputs verified above.
+    $d = Get-Content build/dhry_1.c
+    $d[0..29] + $d[31..42] | Set-Content build/dhry-globals.inc -Encoding ASCII
+    $d[74..81] | Set-Content build/dhry-locals.inc -Encoding ASCII
+    $d[89..102] | Set-Content build/dhry-init.inc -Encoding ASCII
+    $d[138..182] | Set-Content build/dhry-loop.inc -Encoding ASCII
+    $d[279..($d.Length-1)] | Set-Content build/dhry-procedures.inc -Encoding ASCII
+    $w = [IO.File]::ReadAllLines( $whet )
+    $w[547..770] -replace 'SPDP e1\[4\],timea,timeb, dtime\(\);', 'SPDP e1[4]; double timea,timeb;' | Set-Content build/whet-kernel.inc -Encoding ASCII
 
+    $flags = @( '-O2', "-mcpu=$Cpu", '-mhard-float', '-mcrt=nix20', '-fno-lto', '-D_HAVE_STDINT_H', "-DBENCH_CPU=$Cpu", '-Ibuild', "-I$SdlRoot/include", "-I$dev/sdk/include" )
+    $legacy = @( '-fno-inline', '-fno-ipa-cp', '-fno-ipa-sra', '-fno-tree-loop-optimize', '-fno-tree-dce', '-fno-builtin', '-Wno-implicit-function-declaration', '-Wno-implicit-int', '-Wno-int-conversion' )
+    $objects = @()
+    foreach ( $source in 'src/platform.c', 'src/kernels.c', 'src/dhrystone.c', 'build/dhry_2.c', 'src/whetstone.c', 'whet-single' )
+    {
+        $object = 'build/' + [IO.Path]::GetFileNameWithoutExtension( $source ) + '.o'
+        $precision = @()
+        if ( $source -eq 'whet-single' )
+        {
+            $source = 'src/whetstone.c'
+            $precision = @( '-DWHET_SINGLE' )
+        }
+        $argsC = $flags + $precision + @( '-std=gnu89', '-include', 'string.h', '-c', $source )
+        if ( $source -notin 'src/platform.c', 'src/kernels.c' )
+        {
+            $argsC += $legacy
+        }
+        Invoke-BuildTool "$bin/m68k-amigaos-gcc.exe" ($argsC + @( '-o', $object ))
+        $objects += $object
+    }
+    foreach ( $program in 'DruidFire', 'DruidFireCLI' )
+    {
+        $cpp = $flags + @( '-std=c++17', '-fno-exceptions', '-fno-rtti' )
+        if ( $program -eq 'DruidFireCLI' )
+        {
+            $cpp += '-DDRUIDFIRE_CLI'
+        }
+        Invoke-BuildTool "$bin/m68k-amigaos-g++.exe" ($cpp + @( '-c', 'src/main.cpp', '-o', "build/$program.o" ))
+        Invoke-BuildTool "$bin/m68k-amigaos-g++.exe" ($flags + @("build/$program.o") + $objects + @( "$SdlRoot/lib/libSDL.a", "-L$dev/sdk/lib", '-lm', '-Wl,--gc-sections', '-s', '-o', "build/$program.new" ))
+    }
+    foreach ( $program in 'DruidFire', 'DruidFireCLI' )
+    {
+        Move-Item -Force -LiteralPath "build/$program.new" -Destination "build/$program"
+    }
 }
 finally
 {
+    if ( $lock )
+    {
+        $lock.Dispose( )
+    }
     Pop-Location
 }

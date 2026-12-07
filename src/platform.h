@@ -40,30 +40,12 @@ double bench_now( void );
 // Check for a break request from the console.
 int console_break_requested( void );
 
-// Report free memory and the largest available block.
-void memory_available( unsigned *free_bytes, unsigned *largest_block );
 enum {
     MEMORY_BLOCK_COUNT = 16
 };
 
 // Measure the public memory blocks available for allocation.
 void public_memory_blocks( unsigned *bytes, unsigned blocks[MEMORY_BLOCK_COUNT] );
-typedef struct {
-    unsigned chip, chip_largest, fast, fast_largest;
-} MemorySnapshot;
-
-// Record free and contiguous Chip and Fast RAM.
-void memory_snapshot( MemorySnapshot *out );
-
-// Initialize stack usage measurement.
-int stack_probe_start( void );
-
-// Report the observed stack use.
-unsigned stack_probe_used( void );
-
-// Return the capacity of the probed stack.
-unsigned stack_probe_capacity( void );
-
 // Check whether the application window is maximized.
 int window_is_maximized( void );
 
@@ -84,9 +66,6 @@ void window_toggle_zoom( void );
 
 // Read the current window palette into RGB entries.
 int window_read_palette( unsigned *rgb );
-
-// Read window pixels into an ARGB buffer.
-int window_readback( unsigned *argb, int width, int height );
 
 // Copy ARGB pixels into the application window.
 int window_upload_argb( const unsigned *argb, int width, int height );

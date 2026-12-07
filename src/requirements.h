@@ -77,11 +77,9 @@ static MemoryBudget workloadBudget( int id, int w, int h )
     case DotTrails:
         b.add( 8192 * sizeof( fast::Vec ) );
         break;
-#ifndef DEMO_BASELINE
     case VectorballTorus:
         b.add( 192 * sizeof( fast::Vec ) );
         [[fallthrough]];
-#endif
     case VectorballDancer: {
         unsigned texels = 0, rows = 0;
         for ( int n = 0; n < 8; n++ )

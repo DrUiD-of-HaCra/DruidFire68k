@@ -235,8 +235,6 @@ static void drawUI( )
         logline( "Cannot lock UI surface" );
         return;
     }
-    double drawStart = bench_now( );
-    ++uiDraws;
     clampScroll( );
     if ( tab == TabBenchmarks )
         refreshLatest( );
@@ -450,7 +448,6 @@ static void drawUI( )
         requirementsTooltip( l, rowForTest( hoveredTest ) - scroll, hint );
     if ( runningTest >= 0 && !graphicsTest( runningTest ) )
     {
-        ++progressDraws;
         int pw = std::min( l.small ? 250 : 580, ui.w - 24 ), ph = std::min( l.small ? 88 : 186, ui.h - 40 ),
             x = (ui.w-pw) / 2, y = (ui.h-ph) / 2;
         ui.rect( x, y, pw, ph, 0x253c61 );
@@ -471,5 +468,4 @@ static void drawUI( )
                  216, true );
     }
     ui.end( );
-    lastUIDrawMs = (bench_now( )-drawStart) * 1000;
 }
