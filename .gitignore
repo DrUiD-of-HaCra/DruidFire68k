@@ -1,0 +1,11 @@
+/build/
+/third_party/SDL12-RTG/
+/vendor/dhrystone/
+/vendor/whetstone/author.c
+/vendor/whetstone/adapted.c
+__pycache__/
+*.pyc
+*.[mM][dD]
+[Aa][Gg][Ee][Nn][Tt][Ss]
+[Aa][Gg][Ee][Nn][Tt][Ss].*
+.[Aa][Gg][Ee][Nn][Tt][Ss]/
