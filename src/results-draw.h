@@ -26,6 +26,20 @@ static std::string reading( const Record *r )
     return s;
 }
 
+// Draw a text field for the editable publication name.
+static void onlineNameField( int x, int y, int width, int height, const std::string &fallback )
+{
+    const std::string &value = draftOnlineName;
+    size_t chars = std::max( 1, (width-12) / uiCharWidth( ) - 1 );
+    std::string text = editingOnlineName ? value.substr( value.size( ) > chars ? value.size( ) - chars : 0 ) + "_" : value;
+    ui.rect( x, y, width, height, editingOnlineName ? 0x315c92 : 0x98a0b6 );
+    bool selected = editingOnlineName && selectOnlineName;
+    ui.rect( x + 1, y + 1, width - 2, height - 2, selected ? 0x315c92 : 0xffffff );
+    fitted( x + 4, y + (height-(uiCharWidth( )==6 ? 8 : 12)) / 2, width - 8,
+            text.empty( ) ? fallback : text, selected ? 0xffffff : text.empty( ) ? 0x556278 : 0x263147 );
+    buttons.push_back( { x, y, width, height, 247 } );
+}
+
 // Draw the results table and comparison controls.
 static void drawResults( const UILayout &l )
 {
@@ -33,15 +47,114 @@ static void drawResults( const UILayout &l )
     std::string a =
         openedFile.empty( ) ? (sessionOnly ? "Session" : "Local") : setCaption( openedSet, openedFile );
     std::string b = compare ? setCaption( referenceSet, referenceFile ) : "None";
-    int saveWidth = namingSet ? std::min( ui.w / 2, 240 ) : l.small ? 48 : 64;
-    int half = (ui.w-20-saveWidth) / 2;
-    int loadH = l.small ? l.controlH : 21;
-    button( 8, l.contentY, half - 3, loadH, ((compact ? "A: " : "Load A: ")+a).c_str( ), 221,
-             picker == SetPicker::Load );
-    button( 8 + half, l.contentY, half - 3, loadH, ((compact ? "B: " : "Compare B: ")+b).c_str( ), 222,
-             picker == SetPicker::Compare );
-    button( 8 + 2 * half, l.contentY, ui.w - 16 - 2 * half, loadH,
-             namingSet ? (saveName+"_").c_str( ) : "Save as", 223, namingSet );
+    int loadH = l.small ? l.controlH : std::min( 21, l.resultControlStep - 3 );
+    if ( picker == SetPicker::Upload )
+    {
+        int y = l.contentY;
+        int line = l.small ? 12 : 17;
+        int width = std::min( ui.w - 24, 580 );
+        fitted( 12, y, width, uploadSummary );
+        fitted( 12, y + line, width, uploadHardware, 0x556278 );
+        y += 2 * line + 4;
+        fitted( 12, y, width, "Online name" );
+        y += line;
+        onlineNameField( 12, y, width, loadH, "Enter a name" );
+        y += loadH + 5;
+        int w = l.small ? 80 : 105;
+        button( 12, y, w, loadH, "Not now", 250 );
+        button( 18 + w, y, w, loadH, "Send", 240 );
+        return;
+    }
+    if ( inCatalogue( ) )
+    {
+        bool remote = browsingServer( );
+        bool comparing = picker == SetPicker::Compare || picker == SetPicker::OnlineCompare;
+        int w = l.small ? 67 : 92;
+        button( 8, l.contentY, w, loadH, "Local", 221, !remote );
+        button( 12 + w, l.contentY, w, loadH, "Online", 241, remote, onlineEnabled );
+        if ( comparing )
+        {
+            button( ui.w - 8 - w, l.contentY, w, loadH, "Cancel", 250 );
+        }
+        int y = l.contentY + l.resultControlStep;
+        int inputWidth = ui.w - 80;
+        ui.rect( 8, y, inputWidth, loadH, 0xffffff );
+        size_t chars = std::max( 1, (inputWidth-12) / uiCharWidth( ) - 1 );
+        std::string input = searchText.empty( ) ? "Name or hardware..." :
+                            searchText.substr( searchText.size( ) > chars ? searchText.size( ) - chars : 0 ) + "_";
+        fitted( 12, y + 2, inputWidth - 8, input );
+        button( ui.w - 68, y, 60, loadH, "Search", 242 );
+        y += l.resultControlStep;
+        if ( searchText != submittedSearch )
+        {
+            fitted( 12, l.listY + 2, l.listW - 8, "Press Enter or click Search." );
+            return;
+        }
+        ui.rect( 8, l.tableY, l.listW, l.tableH, 0xd7dfeb );
+        fitted( 12, y + 2, ui.w - 146, comparing ? "Compare with..." : "Name / hardware" );
+        if ( remote && pageCursors.size( ) > 1 )
+        {
+            button( ui.w - 124, y, 55, loadH, "Prev", 243 );
+        }
+        if ( remote && serverHasNext )
+        {
+            button( ui.w - 64, y, 56, loadH, "Next", 244 );
+        }
+
+        int count = remote ? int( serverPage.size( ) ) : int( localPage.size( ) );
+        if ( count == 0 )
+        {
+            fitted( 12, l.listY + 2, l.listW - 8, "No sets to display." );
+        }
+        for ( int n = 0; n < l.rows && scroll + n < count; ++n )
+        {
+            int i = scroll + n;
+            int top = l.listY + n * l.rowH;
+            std::string name = remote ? serverPage[i].name : localPage[i].name;
+            std::string hardware = remote ? serverPage[i].hardware : localPage[i].hardware;
+            if ( remote )
+            {
+                auto split = name.rfind( " - " );
+                if ( split != std::string::npos )
+                {
+                    hardware = name.substr( split + 3 );
+                    name.resize( split );
+                }
+            }
+            std::string date = remote ? serverPage[i].date : localPage[i].date.substr( 0, 10 );
+            std::string countText = remote ? serverPage[i].count : number( localPage[i].count );
+            std::string meta = name.find( date ) == std::string::npos ? date : "";
+            if ( !countText.empty( ) )
+            {
+                meta += (meta.empty( ) ? "" : "  ") + countText + (countText == "1" ? " test" : " tests");
+            }
+            int full = l.listW - 8;
+            int right = meta.empty( ) ? 0 : std::min( full / 2, int( meta.size( ) + 1 ) * uiCharWidth( ) );
+            ui.rect( 8, top, l.listW, l.rowH, n % 2 ? 0xe8edf4 : 0xffffff );
+            int title = compact ? full - right : (full-right) / 2;
+            fitted( 12, top + 1, title, name );
+            fitted( 12 + full - right, top + 1, right, meta, 0x556278 );
+            fitted( compact ? 12 : 12 + title, compact ? top + (l.small ? 11 : 15) : top + 1,
+                    compact ? full : full - right - title, hardware, 0x354865 );
+            buttons.push_back( { 8, top, l.listW, l.rowH, 1000 + i } );
+        }
+        return;
+    }
+    if ( namingSet )
+    {
+        button( 8, l.contentY, ui.w - 16, loadH, (saveName + "_").c_str( ), 223, true );
+    }
+    else
+    {
+        const int columns = openedOnline ? 3 : 4;
+        button( l.cellX( 0, columns ), l.contentY, l.cellW( columns ), loadH, "Back", openedOnline ? 241 : 221 );
+        button( l.cellX( 1, columns ), l.contentY, l.cellW( columns ), loadH, compare ? "End compare" : "Compare...", compare ? 252 : 222 );
+        button( l.cellX( 2, columns ), l.contentY, l.cellW( columns ), loadH, "Save as", 223 );
+        if ( !openedOnline )
+        {
+            button( l.cellX( 3, columns ), l.contentY, l.cellW( columns ), loadH, "Send", 249, false, onlineEnabled );
+        }
+    }
     int headY = l.small || l.lowTop ? 0 : 2;
     button( ui.w - (l.small ? 106 : 170), headY, l.small ? 65 : 96, l.small ? 13 : 20, "Bench test", 238 );
     button( ui.w - (l.small ? 39 : 70), headY, l.small ? 36 : 62, l.small ? 13 : 20, "Reset", 239 );
@@ -75,28 +188,6 @@ static void drawResults( const UILayout &l )
         }
         return;
     }
-    if ( picker != SetPicker::Closed )
-    {
-        fitted( 12, l.tableY + 4, l.listW - 8,
-                 picker == SetPicker::Load ? "Load set A from Results/"
-                                           : "Compare with set B from Results/" );
-        int offset = pickerFileOffset( );
-        for ( int n = 0; n < l.rows && scroll + n < (int)setFiles.size( ) + offset; n++ )
-        {
-            int i = scroll + n, y = l.listY + n * l.rowH;
-            ui.rect( 8, y, l.listW, l.rowH, n % 2 ? 0xe8edf4 : 0xffffff );
-            fitted( 12, y + 3, l.listW - 8,
-                     i >= offset                 ? setFiles[i - offset]
-                     : i == 1                    ? "This session"
-                     : picker == SetPicker::Load ? "Local history (all runs)"
-                                                 : "None" );
-            buttons.push_back( { 8, y, l.listW, l.rowH, 1000 + i } );
-        }
-        if ( l.detailH )
-            fitted( 8, l.detailY + 4, ui.w - 16,
-                     "Copy another DruidFire CSV into Results/ to add it here." );
-        return;
-    }
     int end = l.left + l.listW, modeX = compact ? 0 : 8 + l.listW * 30 / 100;
     int namePercent = l.small && !compare ? 64 : compact ? 43 : 58;
     int ax = 8 + l.listW * namePercent / 100, bx = ax + l.listW * (compact ? 18 : 13) / 100;
@@ -104,7 +195,7 @@ static void drawResults( const UILayout &l )
     fitted( 12, l.tableY + 4, (compact ? ax : modeX) - 16, "TEST" );
     if ( !compact )
         fitted( modeX, l.tableY + 4, ax - modeX - 4, "MODE" );
-    fitted( ax, l.tableY + 4, bx - ax - 2, compact ? "A" : "SCORE A" );
+    fitted( ax, l.tableY + 4, bx - ax - 2, compare ? (compact ? "A" : "SCORE A") : "SCORE" );
     if ( compare )
         fitted( bx, l.tableY + 4, gx - bx - 2, compact ? "B" : "SCORE B" );
     fitted( gx, l.tableY + 4, end - gx, compare ? "A vs B" : "vs best" );
@@ -174,7 +265,7 @@ static void drawResults( const UILayout &l )
         if ( l.detailH >= 64 )
         {
             fitted( 8, l.detailY + 35, ui.w - 16,
-                     "A: " + a + " | " +
+                     (compare ? "A: " : "") + a + " | " +
                          (openedFile.empty( ) ? number( (int)primaryRows( ).size( ) ) + " records"
                                                : openedSet.saved) );
             if ( compare )

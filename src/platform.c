@@ -1,5 +1,6 @@
 #include "platform.h"
 #include <SDL/SDL_video.h>
+#include <proto/icon.h>
 #include <exec/execbase.h>
 #include <exec/memory.h>
 #include <libraries/configvars.h>
@@ -69,6 +70,100 @@ static void system_description( char *text, unsigned capacity )
 
 // Return the Intuition window associated with the SDL display.
 extern struct Window *SDL_AmigaWindowAddr( void );
+
+// Register the two-plane tool image from the executable's Workbench icon.
+void window_load_icon( void )
+{
+    struct Library *IconBase = OpenLibrary( "icon.library", 37 );
+    if ( !IconBase )
+    {
+        return;
+    }
+    struct DiskObject *tool = GetDiskObject( "PROGDIR:DruidFire" );
+    if ( tool )
+    {
+        struct Image *im = (struct Image *)tool->do_Gadget.GadgetRender;
+        if ( (tool->do_Gadget.Flags & GFLG_GADGIMAGE) && im && im->Depth == 2 &&
+             im->PlanePick == 3 && im->ImageData && im->Width > 0 && im->Height > 0 )
+        {
+            SDL_Surface *s = SDL_CreateRGBSurface( 0, im->Width, im->Height, 8, 0, 0, 0, 0 );
+            if ( s )
+            {
+                SDL_Color pens[4] = { {0,0,0,0}, {0,0,0,0}, {255,255,255,0}, {0,0,255,0} };
+                int x, y, stride = (im->Width+15) / 16;
+                SDL_SetColors( s, pens, 0, 4 );
+                for ( y = 0; y < s->h; ++y )
+                {
+                    Uint8 *row = (Uint8 *)s->pixels + y * s->pitch;
+                    for ( x = 0; x < s->w; ++x )
+                    {
+                        const UWORD *word = im->ImageData + y * stride + x / 16;
+                        UWORD bit = 0x8000 >> (x%16);
+                        row[x] = ((word[0] & bit) != 0) + 2 * ((word[stride * s->h] & bit) != 0);
+                    }
+                }
+                SDL_SetColorKey( s, SDL_SRCCOLORKEY, 0 );
+                SDL_WM_SetIcon( s, NULL );
+                SDL_FreeSurface( s );
+            }
+        }
+        FreeDiskObject( tool );
+    }
+    CloseLibrary( IconBase );
+}
+
+static struct Gadget iconify;
+static WORD iconify_minus[4] = { 4, 0, 13, 0 };
+static WORD iconify_edge[4] = { 0, 0, 0, 0 };
+static struct Border iconify_stroke = { 0, 0, 1, 0, JAM1, 2, iconify_minus, NULL };
+static struct Border iconify_symbol = { 0, 0, 1, 0, JAM1, 2, iconify_edge, &iconify_stroke };
+
+// Put the minus button immediately to the left of the system title-bar gadgets.
+void window_add_iconify( void )
+{
+    struct Window *w = SDL_AmigaWindowAddr( );
+    struct Gadget *g;
+    WORD right = 0;
+    if ( !w )
+    {
+        return;
+    }
+    for ( g = w->FirstGadget; g; g = g->NextGadget )
+    {
+        if ( g == &iconify )
+        {
+            return;
+        }
+        if ( (g->Flags & GFLG_RELRIGHT) && !(g->Flags & GFLG_RELBOTTOM) && g->LeftEdge < right )
+        {
+            right = g->LeftEdge;
+        }
+    }
+    memset( &iconify, 0, sizeof( iconify ) );
+    iconify.Width = 18;
+    iconify.Height = w->BorderTop;
+    iconify.LeftEdge = right - iconify.Width;
+    iconify.Flags = GFLG_RELRIGHT | GFLG_GADGHCOMP;
+    iconify.Activation = GACT_TOPBORDER | GACT_RELVERIFY | GACT_TOGGLESELECT;
+    iconify.GadgetType = GTYP_BOOLGADGET | GTYP_GZZGADGET;
+    iconify.GadgetRender = &iconify_symbol;
+    iconify_edge[3] = iconify.Height - 2;
+    iconify_stroke.TopEdge = iconify.Height / 2;
+    AddGadget( w, &iconify, 0 );
+    ModifyIDCMP( w, w->IDCMPFlags | IDCMP_GADGETUP );
+    RefreshGList( &iconify, w, NULL, 1 );
+}
+
+// SDL forwards the IDCMP class; the toggle bit identifies this particular gadget.
+int window_iconify_clicked( unsigned long message_class )
+{
+    if ( message_class != IDCMP_GADGETUP || !(iconify.Flags & GFLG_SELECTED) )
+    {
+        return 0;
+    }
+    iconify.Flags &= ~GFLG_SELECTED;
+    return 1;
+}
 
 // Read the desktop area available to the application window.
 static struct IBox work_area( struct Screen *s )
@@ -516,8 +611,11 @@ void hardware_read( Hardware *h )
             if ( p96GetBoardDataTagList( i, t ) >= 0 )
             {
                 if ( i == 0 )
+                {
                     snprintf( h->graphics, sizeof( h->graphics ), "%s / %s", name ? name : "?",
                                chip ? chip : "?" );
+                    h->vram_kib = total / 1024;
+                }
                 line( h, INFO_GRAPHICS, "Board %d: %s / %s", i, name ? name : "?", chip ? chip : "?" );
                 line( h, INFO_GRAPHICS, "  VRAM total %lu KiB; free %lu KiB; format mask %08lx",
                        total / 1024, free / 1024, formats );

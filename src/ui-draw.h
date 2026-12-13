@@ -64,15 +64,22 @@ static void fitted( int x, int y, int width, const std::string &text, uint32_t c
     uiText( x, y, out.c_str( ), color );
 }
 
+enum class ButtonStyle { Normal, Run };
+
 // Draw and register an interface button.
 static void button( int x, int y, int w, int h, const char *name, int id, bool active = false,
-                     bool enabled = true )
+                     bool enabled = true, ButtonStyle style = ButtonStyle::Normal )
 {
     active = active && enabled;
-    ui.rect( x, y, w, h, active ? 0x284c83 : 0xbfc5cf );
-    ui.rect( x + 1, y + 1, w - 2, h - 2, active ? 0x3b6396 : 0xe9ecf0 );
+    bool accent = style == ButtonStyle::Run && enabled;
+    ui.rect( x, y, w, h, accent ? 0x93531b : active ? 0x284c83 : 0xbfc5cf );
+    ui.rect( x + 1, y + 1, w - 2, h - 2, accent ? 0xffb84d : active ? 0x3b6396 : 0xe9ecf0 );
     bool small = UILayout::usesSmallFont( ui.w );
     int pad = small || w < 32 ? 2 : 4;
+    if ( style == ButtonStyle::Run )
+    {
+        pad = std::max( pad, (w-int( strlen( name ) )*uiCharWidth( )) / 2 );
+    }
     fitted( x + pad, y + (h-(small ? 8 : 12)) / 2, w - 2 * pad, name,
              active    ? 0xffffff
              : enabled ? 0x263147
@@ -128,7 +135,7 @@ static std::vector<std::string> selectedCredits( )
 // Calculate how many list rows fit in the viewport.
 static int visibleRows( )
 {
-    return UILayout( ui.w, ui.h, tab, selectedCredits( ).size( ) ).rows;
+    return UILayout( ui.w, ui.h, tab, selectedCredits( ).size( ), inCatalogue( ) ).rows;
 }
 static const char *const aboutLines[] = {
     "DruidFire " DRUIDFIRE_VERSION " - Amiga 68k Benchmark Suite",
@@ -168,14 +175,22 @@ static const char *infoLine( int i )
 // Count the rows in the current view.
 static int totalRows( )
 {
+    if ( picker == SetPicker::Upload )
+    {
+        return 0;
+    }
     if ( tab == TabBenchmarks )
         return testCount;
     if ( tab == TabResults )
     {
+        if ( browsingServer( ) )
+        {
+            return searchText == submittedSearch ? serverPage.size( ) : 0;
+        }
         if ( filterMenu >= 0 )
             return filterOptions.size( );
         if ( picker != SetPicker::Closed )
-            return pickerFileOffset( ) + setFiles.size( );
+            return searchText == submittedSearch ? localPage.size( ) : 0;
         rebuildComparisons( );
         return comparisons.size( );
     }
@@ -228,7 +243,7 @@ static void requirementsTooltip( const UILayout &l, int row, const std::string &
 // Draw the benchmark interface for the current state.
 static void drawUI( )
 {
-    if ( tab >= TabBenchmarks && !historyLoaded )
+    if ( (tab==TabBenchmarks||tab==TabResults) && !historyLoaded )
         reloadHistory( );
     if ( !ui.begin( ) )
     {
@@ -239,7 +254,7 @@ static void drawUI( )
     if ( tab == TabBenchmarks )
         refreshLatest( );
     auto credits = selectedCredits( );
-    UILayout l( ui.w, ui.h, tab, credits.size( ) );
+    UILayout l( ui.w, ui.h, tab, credits.size( ), inCatalogue( ) );
     std::string hint;
     bool low = l.lowTop;
     buttons.clear( );
@@ -249,7 +264,7 @@ static void drawUI( )
     bool compactTitle = l.small || titleWidth < int( sizeof( UILayout::title ) - 1 ) * 8;
     if ( l.wrapTitle( tab ) )
     {
-        uiText( 8, 1, "DruidFire by", 0xffffff, true );
+        uiText( 8, 1, "DruidFire " DRUIDFIRE_VERSION " by", 0xffffff, true );
         uiText( 8, 10, "Daniel 'DrUiD' Betke 2026", 0xffffff, true );
     }
     else
@@ -322,23 +337,23 @@ static void drawUI( )
         snprintf( tmp, sizeof( tmp ), "%.0f s", duration );
         button( l.cellX( 3, 4 ), y, l.cellW( 4 ), l.controlH, tmp, 204 );
         y += l.controlStep;
-        button( l.cellX( 0, 6 ), y, l.cellW( 6 ), l.controlH, ui.w < 720 ? "Run" : "Run selected", 205,
-                 true, testReady[selected] );
-        button( l.cellX( 1, 6 ), y, l.cellW( 6 ), l.controlH, ui.w < 600 ? "All" : "Run all", 206 );
         snprintf( tmp, sizeof( tmp ), ui.w < 720 ? "%s" : "Render: %s", integerRenderer ? "INT" : "FPU" );
-        button( l.cellX( 2, 6 ), y, l.cellW( 6 ), l.controlH, tmp, 208, integerRenderer );
+        button( l.cellX( 0, 4 ), y, l.cellW( 4 ), l.controlH, tmp, 208, integerRenderer );
         snprintf( tmp, sizeof( tmp ), ui.w < 720 ? "%s" : "Vis: %s",
                    visibility == Visibility::Faces ? "FACE" : "Z" );
-        button( l.cellX( 3, 6 ), y, l.cellW( 6 ), l.controlH, tmp, 209, visibility == Visibility::Faces );
-        button( l.cellX( 4, 6 ), y, l.cellW( 6 ), l.controlH,
+        button( l.cellX( 1, 4 ), y, l.cellW( 4 ), l.controlH, tmp, 209, visibility == Visibility::Faces );
+        button( l.cellX( 2, 4 ), y, l.cellW( 4 ), l.controlH,
                  ui.w < 600 ? (backfaceCulling ? "BFC+" : "BFC-")
                             : (backfaceCulling ? "BFC ON" : "BFC OFF"),
                  217, backfaceCulling );
-        button( l.cellX( 5, 6 ), y, l.cellW( 6 ), l.controlH,
+        button( l.cellX( 3, 4 ), y, l.cellW( 4 ), l.controlH,
                  editingLabel ? label.c_str( )
                  : ui.w < 600 ? "Tag"
                               : "Edit label",
                  207, editingLabel );
+        y += l.controlStep;
+        button( l.cellX( 0, 2 ), y, l.cellW( 2 ), l.controlH, "Run selected", 205, false, testReady[selected], ButtonStyle::Run );
+        button( l.cellX( 1, 2 ), y, l.cellW( 2 ), l.controlH, "Run all", 206, false, true, ButtonStyle::Run );
         y += l.controlStep;
         const char *groups[] = { "CPU", "RAM", "Audio", "2D", "3D", "Demo", "Modes", "Visualizers" };
         const char *tiny[] = { "CPU", "RAM", "Aud", "2D", "3D", "Demo", "Mode", "FX" };
@@ -430,7 +445,10 @@ static void drawUI( )
     {
         drawResults( l );
     }
-    drawScrollbar( l );
+    if ( picker != SetPicker::Upload )
+    {
+        drawScrollbar( l );
+    }
     ui.rect( 0, l.footerY, ui.w, ui.h - l.footerY, 0xdfe5ee );
     std::string status = editingLabel ? "Label: " + label : message;
     int columns = (ui.w-16) / uiCharWidth( );

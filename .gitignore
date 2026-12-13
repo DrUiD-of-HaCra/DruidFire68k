@@ -41,3 +41,7 @@
 !/src/version.h
 !/src/visualizers.h
 !/src/whetstone.c
+!/server.txt
+!/src/result-browser.h
+!/src/result-upload.c
+!/src/shared-platform.c

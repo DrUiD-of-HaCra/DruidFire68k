@@ -14,6 +14,7 @@ static void cliHelp( )
 {
     puts( "DruidFireCLI " DRUIDFIRE_VERSION " - Amiga 68k Benchmark Suite\n"
            "  DruidFireCLI --list\n"
+           "  DruidFireCLI --send FILE HOST PORT [/path/results.php]\n"
            "  DruidFireCLI --test ID | \"Test name\" [--resolution WIDTHxHEIGHT]\n"
            "  DruidFireCLI --category NAME [--resolution WIDTHxHEIGHT]\n"
            "Categories: cpu, memory, audio, 2d, 3d, demo, visualizers, graphics, all\n"
@@ -69,6 +70,23 @@ int main( int argc, char **argv )
             printf( "%2d  %-18s  %s\n", cliId( i ), tests[i].category, tests[i].name );
         }
         return ferror( stdout ) ? 20 : 0;
+    }
+    if ( !strcmp( argv[1], "--send" ) )
+    {
+        if ( argc != 5 && argc != 6 )
+        {
+            fputs( "Usage: DruidFireCLI --send FILE HOST PORT [/path/results.php]\n", stderr );
+            return 20;
+        }
+        CsvFile csv( fopen( argv[2], "rb" ) );
+        const char *error = upload_result_file( csv.f, argv[3], argv[4], argc == 6 ? argv[5] : RESULT_UPLOAD_PATH );
+        if ( error )
+        {
+            fprintf( stderr, "%s\n", error );
+            return 20;
+        }
+        puts( "Server confirmed receipt." );
+        return 0;
     }
     const char *test = nullptr, *categoryName = nullptr, *sizeArg = nullptr;
     for ( int i = 1; i < argc; i += 2 )

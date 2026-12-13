@@ -1,4 +1,5 @@
 #pragma once
+#include <stdio.h>
 #define AB_STRING1( x ) #x
 #define AB_STRING( x ) AB_STRING1( x )
 #define BENCH_TARGET AB_STRING( BENCH_CPU )
@@ -21,12 +22,20 @@ typedef struct {
     char graphics[80];
     char audio[80];
     char system[128];
-    unsigned chip_kib, fast_kib;
+    unsigned chip_kib, fast_kib, vram_kib;
 } Hardware;
 /* Measurement-time system information, also persisted with benchmark rows. */
 
 // Create the result directory if necessary.
 int ensure_results_directory( const char *path );
+
+#define RESULT_UPLOAD_PATH "/results.php"
+
+// Post a saved result file and return an error message on failure.
+const char *upload_result_file( FILE *file, const char *host, const char *port_text, const char *path );
+
+// Download a length-delimited response into a staging file.
+const char *download_result_file( FILE *file, const char *host, const char *port_text, const char *path, long limit );
 
 // Publish a completed temporary results file.
 int publish_results_file( const char *temporary, const char *destination );
@@ -46,6 +55,15 @@ enum {
 
 // Measure the public memory blocks available for allocation.
 void public_memory_blocks( unsigned *bytes, unsigned blocks[MEMORY_BLOCK_COUNT] );
+// Load the Workbench tool artwork into SDL.
+void window_load_icon( void );
+
+// Attach the minimize gadget to the current Workbench window.
+void window_add_iconify( void );
+
+// Consume a verified click on the minimize gadget.
+int window_iconify_clicked( unsigned long message_class );
+
 // Check whether the application window is maximized.
 int window_is_maximized( void );
 

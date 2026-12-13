@@ -1,6 +1,6 @@
 #pragma once
 #include <algorithm>
-#include "platform.h"
+#include "version.h"
 enum {
     TabAbout,
     TabSystem,
@@ -27,7 +27,7 @@ struct UILayout {
     {
         return usesSmallFont( width ) || height < 250;
     }
-    static constexpr char title[] = "DruidFire by Daniel 'DrUiD' Betke 2026";
+    static constexpr char title[] = "DruidFire " DRUIDFIRE_VERSION " by Daniel 'DrUiD' Betke 2026";
 
     // Calculate the right boundary of the title area.
     int titleRight( int tab ) const
@@ -48,7 +48,7 @@ struct UILayout {
     }
 
     // Calculate control positions for the given window size.
-    UILayout( int width, int height, int tab, int creditLines = 0 ) : w( width ), h( height )
+    UILayout( int width, int height, int tab, int creditLines = 0, bool catalogue = false ) : w( width ), h( height )
     {
         lowTop = h < 216 || (tab==TabResults&&h<268);
         if ( lowTop )
@@ -94,9 +94,25 @@ struct UILayout {
             controlH = 16;
             tableH = 15;
         }
+        if ( catalogue )
+        {
+            detailH = 0;
+            tableH = small ? 15 : 24;
+            resultControlStep += small ? 2 : h >= 216 ? 4 : 0;
+        }
         creditY = footerY - creditLines * creditPitch( );
-        tableY = tab == TabBenchmarks ? contentY + 2 * controlStep + controlH + 2
-                 : tab == TabResults  ? contentY + 3 * resultControlStep
+        if ( tab == TabBenchmarks )
+        {
+            int minimumRows = small && !creditLines ? 5 : 1;
+            int toolbarRoom = creditY - detailH - 4 - minimumRows * rowH - tableH - contentY - 2;
+            if ( 3 * controlStep + controlH > toolbarRoom )
+            {
+                controlH = std::max( small ? 10 : 13, std::min( controlH, (toolbarRoom-6) / 4 ) );
+                controlStep = controlH + 2;
+            }
+        }
+        tableY = tab == TabBenchmarks ? contentY + 3 * controlStep + controlH + 2
+                 : tab == TabResults  ? contentY + (catalogue ? 2 : 3) * resultControlStep
                                       : contentY;
         listY = tab < TabBenchmarks ? contentY : tableY + tableH;
         rows = std::max( 1, (creditY-detailH-4-listY) / rowH );

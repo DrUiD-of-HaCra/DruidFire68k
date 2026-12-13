@@ -1,4 +1,5 @@
 #include <SDL/SDL.h>
+#include <SDL/SDL_syswm.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -214,6 +215,8 @@ static UISurface ui;
 static int uiDepth = 0;
 static int uiWidth = 280, uiHeight = 180;
 static bool uiMaximized = true;
+static bool onlineEnabled = true;
+static bool iconified, iconifyPending;
 static Presenter framePresenter;
 static Scrollbar scrollbar;
 static int tabScroll[TabCount] = {};
@@ -427,6 +430,12 @@ static bool needsRepaint( const SDL_Event &e )
              (e.active.state&(SDL_APPACTIVE|SDL_APPINPUTFOCUS|SDL_APPMOUSEFOCUS)));
 }
 
+// Recognize the Workbench minimize gadget on a forwarded native event.
+static bool iconifyClick( const SDL_Event &event )
+{
+    return event.type == SDL_SYSWMEVENT && event.syswm.msg && window_iconify_clicked( event.syswm.msg->data );
+}
+
 // Poll input for a request to stop the benchmark.
 static bool pollCancel( )
 {
@@ -439,6 +448,10 @@ static bool pollCancel( )
     SDL_Event e;
     while ( SDL_PollEvent( &e ) )
     {
+        if ( iconifyClick( e ) )
+        {
+            iconifyPending = true;
+        }
         if ( e.type == SDL_QUIT )
         {
             cancel = true;
@@ -547,6 +560,7 @@ static bool resizeUI( int w, int h )
     if ( !setmode( w, h, uiDepth, false, true ) )
         return false;
     window_size_limits( );
+    window_add_iconify( );
     uiWidth = w;
     uiHeight = h;
     uiMaximized = window_remember_size( );
@@ -577,7 +591,8 @@ static bool openUI( )
         if ( !resizeUI( w, h ) )
             return false;
     }
-    SDL_WM_SetCaption( "DruidFire " DRUIDFIRE_VERSION " - Amiga 68k Benchmark Suite", 0 );
+    SDL_WM_SetCaption( "DruidFire by Daniel 'DrUiD' Betke", "DruidFire" );
+    window_add_iconify( );
     // A newly created/restored window has no valid UI pixels yet. Do not wait
     // for a mouse action or for a backend-dependent expose notification.
     drawUI( );
@@ -601,6 +616,8 @@ static bool restore( )
         return false;
     SDL_EnableUNICODE( 1 );
     SDL_EnableKeyRepeat( SDL_DEFAULT_REPEAT_DELAY, SDL_DEFAULT_REPEAT_INTERVAL );
+    window_load_icon( );
+    SDL_EventState( SDL_SYSWMEVENT, SDL_ENABLE );
     uiMaximized = false;
     uiWidth = 280;
     uiHeight = 180;
@@ -629,6 +646,7 @@ struct BenchmarkFrameScope {
     }
 };
 #include "result-library.h"
+#include "result-browser.h"
 #include "requirements.h"
 #include "ui-draw.h"
 
@@ -651,6 +669,10 @@ static Result baseResult( int i )
         "; DruidFire " DRUIDFIRE_VERSION " build " AB_STRING( DRUIDFIRE_BUILD ) " (" DRUIDFIRE_REVISION ")";
     r.target += "; " + std::string( hw.system ) + "; Chip RAM " + number( hw.chip_kib ) +
                 " KiB; Fast RAM " + number( hw.fast_kib ) + " KiB";
+    if ( hw.vram_kib )
+    {
+        r.target += "; VRAM " + number( hw.vram_kib ) + " KiB";
+    }
     if ( graphicsTest( i ) )
     {
         if ( consoleOnly )
@@ -1306,13 +1328,19 @@ static bool chosenTest( int type, int i )
 }
 
 // Run the tests in the selected group.
-static void runGroup( int type, bool sweep = false )
+static void runGroup( int type, bool sweep = false, bool interactive = false )
 {
+    const std::string started = interactive ? timestamp( ) : "";
+    if ( interactive )
+    {
+        tabScroll[TabBenchmarks] = scroll;
+    }
+    const size_t firstOffset = sessionRows.sessionOffsets.size( );
     cancel = false;
     int oldres = resolution, olddepth = depthIndex;
     bool oldfull = fullscreen;
     bool ok = true;
-    int skipped = 0;
+    int skipped = 0, completed = 0;
     groupIndex = groupTotal = 0;
     for ( int i = 0; i < testCount; i++ )
         if ( chosenTest( type, i ) )
@@ -1336,6 +1364,10 @@ static void runGroup( int type, bool sweep = false )
                 if ( r.status == "SKIPPED" )
                     ++skipped;
                 ok = record( r );
+                if ( ok && r.status == "OK" )
+                {
+                    ++completed;
+                }
             }
         }
     }
@@ -1354,14 +1386,34 @@ static void runGroup( int type, bool sweep = false )
         message = number( skipped ) + " skipped. See requirements or result details.";
     if ( cancel )
         message = "Stopped. Completed records retained; interrupted test marked CANCELLED.";
+    if ( interactive && completed > 0 )
+    {
+        if ( !saveRun( firstOffset, started ) )
+        {
+            message = "Measurements retained in history. Could not save the separate set.";
+        }
+        else if ( onlineEnabled && ok && !quit && !cancel )
+        {
+            showUpload( true );
+        }
+    }
     drawUI( );
 }
+
 // Handle an interface action.
 static void action( int id )
 {
     if ( id >= 1000 )
     {
         int row = id - 1000;
+        if ( browsingServer( ) )
+        {
+            if ( row < (int)serverPage.size( ) )
+            {
+                openServerSet( serverPage[row] );
+            }
+            return;
+        }
         if ( filterMenu >= 0 )
         {
             if ( row >= (int)filterOptions.size( ) )
@@ -1375,8 +1427,18 @@ static void action( int id )
         }
         if ( picker != SetPicker::Closed )
         {
-            if ( row < (int)setFiles.size( ) + pickerFileOffset( ) )
-                chooseSet( row );
+            if ( row < int( localPage.size( ) ) && searchText == submittedSearch )
+            {
+                bool comparing = picker == SetPicker::Compare;
+                chooseSet( localPage[row].index );
+                if ( !comparing && picker == SetPicker::Closed )
+                {
+                    openedOnline = false;
+                    referenceFile.clear( );
+                    referenceSet = {};
+                    clearFilters( );
+                }
+            }
             return;
         }
         if ( row >= (int)comparisons.size( ) )
@@ -1416,9 +1478,20 @@ static void action( int id )
         scroll = tabScroll[tab];
         scrollbar.dragging = false;
         editingLabel = false;
+        editingOnlineName = false;
         namingSet = false;
         picker = SetPicker::Closed;
         filterMenu = -1;
+        afterRun = false;
+        if ( tab == TabResults )
+        {
+            searchText.clear( );
+            if ( !historyLoaded )
+            {
+                reloadHistory( );
+            }
+            listLocal( false );
+        }
         return;
     }
     if ( id == 200 )
@@ -1426,6 +1499,13 @@ static void action( int id )
         rejected.clear( );
         hardware_read( &hw );
         message = "Hardware information refreshed.";
+    }
+    if ( id == 247 )
+    {
+        selectOnlineName = !editingOnlineName;
+        editingOnlineName = true;
+        message = "Edit the name, then click Send.";
+        return;
     }
     if ( id == 201 )
         resolution = (resolution+1) % 7;
@@ -1443,12 +1523,12 @@ static void action( int id )
     {
         auto reason = unavailable( selected, SetupResources( ) );
         if ( reason.empty( ) )
-            runGroup( -2 );
+            runGroup( -2, false, true );
         else
             message = reason;
     }
     if ( id == 206 )
-        runGroup( -1 );
+        runGroup( -1, false, true );
     if ( id == 207 )
     {
         editingLabel = !editingLabel;
@@ -1475,37 +1555,26 @@ static void action( int id )
                   ": 3D + 2D gradient/alpha/rotate/scale.";
     }
     if ( id >= 210 && id <= 214 )
-        runGroup( id - 210 );
+        runGroup( id - 210, false, true );
     if ( id == 215 )
     {
         if ( !graphicsTest( selected ) )
             message = "Select a graphics test for the mode sweep.";
         else
-            runGroup( -2, true );
+            runGroup( -2, true, true );
     }
     if ( id == 218 )
-        runGroup( 6 );
+        runGroup( 6, false, true );
     if ( id == 219 )
-        runGroup( 7 );
+        runGroup( 7, false, true );
     if ( id == 221 || id == 222 )
     {
-        auto next = id == 221 ? SetPicker::Load : SetPicker::Compare;
-        namingSet = false;
-        filterMenu = -1;
-        if ( picker == next )
+        bool compare = id == 222 || picker == SetPicker::OnlineCompare || picker == SetPicker::Compare;
+        if ( id == 222 )
         {
-            picker = SetPicker::Closed;
-            scroll = 0;
-            return;
+            searchText.clear( );
         }
-        if ( !scanSets( ) )
-        {
-            message = "Cannot open Results drawer.";
-            return;
-        }
-        picker = next;
-        scroll = 0;
-        message = "Choose a CSV from the Results drawer.";
+        listLocal( compare );
         return;
     }
     if ( id == 223 )
@@ -1525,6 +1594,115 @@ static void action( int id )
         namingSet = true;
         saveName.clear( );
         message = "Type a set name and press Enter.";
+        return;
+    }
+    if ( id == 252 )
+    {
+        referenceFile.clear( );
+        referenceSet = {};
+        resetResultView( );
+        return;
+    }
+    if ( id == 249 )
+    {
+        showUpload( false );
+        return;
+    }
+    if ( id == 250 )
+    {
+        editingOnlineName = false;
+        if ( (picker==SetPicker::Upload&&afterRun) || picker == SetPicker::Load || picker == SetPicker::OnlineLoad )
+        {
+            tab = TabBenchmarks;
+        }
+        afterRun = false;
+        resetResultView( );
+        if ( tab == TabBenchmarks )
+        {
+            scroll = tabScroll[tab];
+        }
+        message.clear( );
+        return;
+    }
+    if ( id == 242 && !browsingServer( ) )
+    {
+        listLocal( picker == SetPicker::Compare );
+        return;
+    }
+    if ( id == 241 || id == 242 )
+    {
+        if ( id == 241 )
+        {
+            editingOnlineName = false;
+            picker = picker == SetPicker::Compare || picker == SetPicker::OnlineCompare
+                         ? SetPicker::OnlineCompare : SetPicker::OnlineLoad;
+            namingSet = false;
+            filterMenu = -1;
+            serverPage.clear( );
+            pageCursors.clear( );
+            serverHasNext = false;
+            scroll = 0;
+        }
+        if ( fetchServerPage( searchText, "" ) )
+        {
+            pageCursors.assign( 1, "" );
+        }
+        return;
+    }
+    if ( id == 243 || id == 244 )
+    {
+        if ( id == 243 && pageCursors.size( ) > 1 &&
+             fetchServerPage( submittedSearch, pageCursors[pageCursors.size( ) - 2] ) )
+        {
+            pageCursors.pop_back( );
+        }
+        if ( id == 244 && serverHasNext && !serverPage.empty( ) )
+        {
+            std::string after = serverPage.back( ).id;
+            if ( fetchServerPage( submittedSearch, after ) )
+            {
+                pageCursors.push_back( after );
+            }
+        }
+        return;
+    }
+    if ( id == 240 )
+    {
+        auto first = draftOnlineName.find_first_not_of( ' ' );
+        if ( first == std::string::npos )
+        {
+            message = "Enter a name to send this result.";
+            return;
+        }
+        std::string onlineName = draftOnlineName.substr( first, draftOnlineName.find_last_not_of( ' ' ) - first + 1 );
+        const CsvRows &rows = primaryRows( );
+        if ( rows.empty( ) )
+        {
+            message = "No measurements to send.";
+            return;
+        }
+        ResultServer server;
+        if ( !server.read( ) )
+        {
+            return;
+        }
+        message = std::string( "Sending to " ) + server.host + "...";
+        drawUI( );
+        bool prepare = rows.session || (!onlineName.empty( ) && onlineName != rows.name);
+        CsvFile csv( prepare ? tmpfile( ) : fopen( rows.path.c_str( ), "rb" ) );
+        if ( prepare && !write_upload_csv( csv.f, rows, onlineName ) )
+        {
+            message = "Cannot prepare selected measurements for upload.";
+            return;
+        }
+        const char *error = upload_result_file( csv.f, server.host, server.port, server.path );
+        if ( error )
+        {
+            message = error;
+            return;
+        }
+        action( 250 );
+        message = "Sent: " + onlineName;
         return;
     }
     if ( id >= 224 && id < 224 + FieldCount )
@@ -1554,6 +1732,22 @@ static bool uiEvent( const SDL_Event &e )
     if ( e.type == SDL_QUIT )
     {
         quit = true;
+        return false;
+    }
+    if ( iconified )
+    {
+        if ( e.type == SDL_ACTIVEEVENT && e.active.gain && (e.active.state & SDL_APPACTIVE) )
+        {
+            iconified = false;
+            window_size_limits( );
+            window_add_iconify( );
+            return true;
+        }
+        return false;
+    }
+    if ( iconifyClick( e ) )
+    {
+        iconifyPending = true;
         return false;
     }
     if ( e.type == SDL_VIDEORESIZE )
@@ -1621,7 +1815,7 @@ static bool uiEvent( const SDL_Event &e )
         }
         if ( e.button.button == 1 )
         {
-            if ( scrollbar.press( e.button.x, e.button.y ) )
+            if ( picker != SetPicker::Upload && scrollbar.press( e.button.x, e.button.y ) )
             {
                 scroll = scrollbar.value;
                 return true;
@@ -1642,6 +1836,64 @@ static bool uiEvent( const SDL_Event &e )
     {
         hoveredTest = -1;
         SDLKey k = e.key.keysym.sym;
+        if ( editingOnlineName )
+        {
+            if ( k == SDLK_RETURN || k == SDLK_KP_ENTER )
+            {
+                editingOnlineName = false;
+            }
+            else if ( k == SDLK_ESCAPE )
+            {
+                editingOnlineName = false;
+                showUpload( afterRun );
+            }
+            else if ( k == SDLK_BACKSPACE && !draftOnlineName.empty( ) )
+            {
+                if ( selectOnlineName )
+                {
+                    draftOnlineName.clear( );
+                }
+                else
+                {
+                    draftOnlineName.pop_back( );
+                }
+                selectOnlineName = false;
+            }
+            else if ( e.key.keysym.unicode >= 32 && e.key.keysym.unicode < 127 && (selectOnlineName||draftOnlineName.size( )<48) )
+            {
+                if ( selectOnlineName )
+                {
+                    draftOnlineName.clear( );
+                    selectOnlineName = false;
+                }
+                draftOnlineName += char( e.key.keysym.unicode );
+            }
+            return true;
+        }
+        if ( tab == TabResults && inCatalogue( ) )
+        {
+            if ( k == SDLK_RETURN || k == SDLK_KP_ENTER )
+            {
+                action( 242 );
+                return true;
+            }
+            if ( k == SDLK_BACKSPACE )
+            {
+                if ( !searchText.empty( ) )
+                {
+                    searchText.pop_back( );
+                }
+                return true;
+            }
+            if ( e.key.keysym.unicode >= 32 && e.key.keysym.unicode < 127 )
+            {
+                if ( searchText.size( ) < 96 )
+                {
+                    searchText += char( e.key.keysym.unicode );
+                }
+                return true;
+            }
+        }
         if ( tab == TabResults && namingSet )
         {
             if ( k == SDLK_ESCAPE )
@@ -1664,8 +1916,7 @@ static bool uiEvent( const SDL_Event &e )
         }
         if ( tab == TabResults && picker != SetPicker::Closed && k == SDLK_ESCAPE )
         {
-            picker = SetPicker::Closed;
-            scroll = 0;
+            action( 250 );
             return true;
         }
         if ( tab == TabResults && filterMenu >= 0 && k == SDLK_ESCAPE )
@@ -1746,7 +1997,11 @@ int main( int argc, char **argv )
     bool benchmarkFill = false;
     for ( int i = 1; i < argc; i++ )
     {
-        if ( !strcmp( argv[i], "--ui-8bit" ) )
+        if ( !strcmp( argv[i], "--offline" ) )
+        {
+            onlineEnabled = false;
+        }
+        else if ( !strcmp( argv[i], "--ui-8bit" ) )
             uiDepth = 8;
         else if ( !strcmp( argv[i], "--compact" ) )
             uiMaximized = false;
@@ -1795,6 +2050,13 @@ int main( int argc, char **argv )
         logline( SDL_GetError( ) );
         return 20;
     }
+    if ( onlineEnabled )
+    {
+        CsvFile config( "PROGDIR:server.txt" );
+        onlineEnabled = config.f != nullptr;
+    }
+    window_load_icon( );
+    SDL_EventState( SDL_SYSWMEVENT, SDL_ENABLE );
     if ( !uiDepth )
         uiDepth = SDL_GetVideoInfo( )->vfmt->BitsPerPixel;
     if ( !restore( ) )
@@ -1813,25 +2075,34 @@ int main( int argc, char **argv )
                 fprintf( info, "%s\n", hw.lines[t][i] );
         fclose( info );
     }
+    tab = TabBenchmarks;
     if ( benchmarkFill )
     {
-        tab = TabBenchmarks;
         selected = 15;
         scroll = 10;
-        runGroup( -2 );
+        runGroup( -2, false, true );
     }
     if ( baseline )
     {
         tab = TabBenchmarks;
-        runGroup( -1 );
-        tab = TabResults;
-        scroll = 0;
+        runGroup( -1, false, true );
     }
     drawUI( );
     while ( !quit )
     {
+        if ( iconifyPending )
+        {
+            iconifyPending = false;
+            window_prepare_zoom( window_remember_size( ) );
+            iconified = SDL_WM_IconifyWindow( ) != 0;
+            if ( !iconified )
+            {
+                message = std::string( "Could not iconify: " ) + SDL_GetError( );
+                drawUI( );
+            }
+        }
         SDL_Event e;
-        if ( tab == TabBenchmarks )
+        if ( !iconified && tab == TabBenchmarks )
         {
             if ( !SDL_PollEvent( &e ) )
             {
@@ -1856,7 +2127,7 @@ int main( int argc, char **argv )
                 break;
         }
         while ( SDL_PollEvent( &e ) );
-        if ( dirty && !quit )
+        if ( dirty && !quit && !iconified )
             drawUI( );
     }
     return 0;

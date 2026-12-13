@@ -120,10 +120,9 @@ inline std::vector<std::string> fields( const Result &r )
              number( r.cache_flags ) };
 }
 
-// Write one benchmark result to the open file.
-inline bool write_result( FILE *file, const Result &result )
+// Quote a row and write it to the CSV stream.
+inline bool write_csv_row( FILE *file, const std::vector<std::string> &values )
 {
-    auto values = fields( result );
     std::string line;
     for ( const auto &value : values )
     {
@@ -132,7 +131,13 @@ inline bool write_result( FILE *file, const Result &result )
         line += csvquote( value );
     }
     line += '\n';
-    return fputs( line.c_str( ), file ) >= 0 && fflush( file ) == 0;
+    return fputs( line.c_str( ), file ) >= 0;
+}
+
+// Write one benchmark result to the open file.
+inline bool write_result( FILE *file, const Result &result )
+{
+    return write_csv_row( file, fields( result ) ) && fflush( file ) == 0;
 }
 
 // Append a benchmark result and report its file offsets.
@@ -199,6 +204,11 @@ using Record = Rows::value_type;
 struct CsvFile {
     FILE *f;
 
+    // Take ownership of an already open result stream.
+    explicit CsvFile( FILE *stream ) : f( stream )
+    {
+    }
+
     // Open the CSV input for reading.
     explicit CsvFile( const std::string &path )
         : f( path.empty( ) ? nullptr : fopen( path.c_str( ), "r" ) )
@@ -262,6 +272,35 @@ struct CsvRows {
     {
         CsvFile file( path );
         return readAt( file.f, offset );
+    }
+
+    // Read the first indexed measurement, skipping damaged lines in legacy history.
+    Record firstRow( ) const
+    {
+        CsvFile file( path );
+        if ( empty( ) || !file.f )
+        {
+            return {};
+        }
+        if ( session )
+        {
+            return readAt( file.f, sessionOffsets.front( ) );
+        }
+        char line[8192];
+        if ( !fgets( line, sizeof( line ), file.f ) )
+        {
+            return {};
+        }
+        do
+        {
+            long offset = ftell( file.f );
+            Record row = readAt( file.f, offset );
+            if ( !row.empty( ) || offset < 0 || ftell( file.f ) <= offset )
+            {
+                return row;
+            }
+        } while ( local && !feof( file.f ) && !ferror( file.f ) );
+        return {};
     }
 
     // Scan the result file and index its rows.

@@ -1,7 +1,8 @@
 param (
     [string]$DevRoot = $env:AMIGA_DEV_ROOT,
     [ValidateSet( '68020', '68030', '68040', '68060' )][string]$Cpu = '68020',
-    [string]$SdlRoot
+    [string]$SdlRoot,
+    [switch]$Shared
 )
 $ErrorActionPreference = 'Stop'
 if ( !$DevRoot )
@@ -57,9 +58,13 @@ try
     $lock = [IO.File]::Open( "$PSScriptRoot/build/build.lock", 'OpenOrCreate', 'Write', 'None' )
     $dhry = Get-InputFile 'dhry-c' 'https://www.netlib.org/benchmark/dhry-c' '038a7e9169787125c3451a6c941f3aca5db2d2f3863871afcdce154ef17f4e3e' $env:DRUIDFIRE_BENCHMARK_INPUTS
     $whet = Get-InputFile 'whets.c' 'https://www.roylongbottom.org.uk/whets.c' '8a460024b3a77ba78606e8b95d967520727da450d64b8cf0232ce30528228007' $env:DRUIDFIRE_BENCHMARK_INPUTS
+    if ( $Shared -and !$SdlRoot )
+    {
+        throw 'Pass -SdlRoot with the SDK directory from the shared SDL12-RTG r2 archive.'
+    }
     if ( !$SdlRoot )
     {
-        $zip = Get-InputFile 'SDL12-RTG-1.2.14-r1.zip' 'https://github.com/DrUiD-of-HaCra/SDL12-RTG/releases/download/1.2.14-r1/SDL12-RTG.zip' 'abf9356fe5c0657544a63bff7b7582a50a797cfa641be0b9408ea0ef5a322311'
+        $zip = Get-InputFile 'SDL12-RTG-1.2.14-r2.zip' 'https://github.com/DrUiD-of-HaCra/SDL12-RTG/releases/download/1.2.14-r2/SDL12-RTG.zip' '62d105a945db2fc2b5b9810a45e559d090a758b2a0cf65b2be8d63d47f6f4bd5'
         Invoke-BuildTool 'tar.exe' @( '-xf', $zip, '-C', $inputDir, 'SDL12-RTG/include', 'SDL12-RTG/lib/libSDL.a' )
         $SdlRoot = Join-Path $inputDir 'SDL12-RTG'
     }
@@ -89,7 +94,14 @@ try
     $flags = @( '-O2', "-mcpu=$Cpu", '-mhard-float', '-mcrt=nix20', '-fno-lto', '-D_HAVE_STDINT_H', "-DBENCH_CPU=$Cpu", '-Ibuild', "-I$SdlRoot/include", "-I$dev/sdk/include" )
     $legacy = @( '-fno-inline', '-fno-ipa-cp', '-fno-ipa-sra', '-fno-tree-loop-optimize', '-fno-tree-dce', '-fno-builtin', '-Wno-implicit-function-declaration', '-Wno-implicit-int', '-Wno-int-conversion' )
     $objects = @()
-    foreach ( $source in 'src/platform.c', 'src/kernels.c', 'src/dhrystone.c', 'build/dhry_2.c', 'src/whetstone.c', 'whet-single' )
+    $application = @( 'src/platform.c', 'src/kernels.c', 'src/result-upload.c' )
+    $library = "$SdlRoot/lib/libSDL.a"
+    if ( $Shared )
+    {
+        $application += 'src/shared-platform.c'
+        $library = "$SdlRoot/lib/libSDL12RTG.a"
+    }
+    foreach ( $source in $application + @( 'src/dhrystone.c', 'build/dhry_2.c', 'src/whetstone.c', 'whet-single' ) )
     {
         $object = 'build/' + [IO.Path]::GetFileNameWithoutExtension( $source ) + '.o'
         $precision = @()
@@ -99,7 +111,7 @@ try
             $precision = @( '-DWHET_SINGLE' )
         }
         $argsC = $flags + $precision + @( '-std=gnu89', '-include', 'string.h', '-c', $source )
-        if ( $source -notin 'src/platform.c', 'src/kernels.c' )
+        if ( $source -notin $application )
         {
             $argsC += $legacy
         }
@@ -114,7 +126,7 @@ try
             $cpp += '-DDRUIDFIRE_CLI'
         }
         Invoke-BuildTool "$bin/m68k-amigaos-g++.exe" ($cpp + @( '-c', 'src/main.cpp', '-o', "build/$program.o" ))
-        Invoke-BuildTool "$bin/m68k-amigaos-g++.exe" ($flags + @("build/$program.o") + $objects + @( "$SdlRoot/lib/libSDL.a", "-L$dev/sdk/lib", '-lm', '-Wl,--gc-sections', '-s', '-o', "build/$program.new" ))
+        Invoke-BuildTool "$bin/m68k-amigaos-g++.exe" ($flags + @("build/$program.o") + $objects + @( $library, "-L$dev/sdk/lib", '-lm', '-Wl,--gc-sections', '-s', '-o', "build/$program.new" ))
     }
     foreach ( $program in 'DruidFire', 'DruidFireCLI' )
     {

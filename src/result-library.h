@@ -17,6 +17,9 @@ static ResultSet openedSet, referenceSet;
 static CsvRows sessionRows;
 static bool sessionOnly = false;
 static std::string openedFile, referenceFile, saveName;
+static std::string draftOnlineName;
+static bool afterRun = false, openedOnline = false;
+static bool editingOnlineName = false, selectOnlineName = false;
 static std::vector<std::string> setFiles;
 static std::vector<ComparisonRow> comparisons;
 static std::map<std::string, double> bestPerformance;
@@ -24,7 +27,10 @@ static bool comparisonDirty = true, namingSet = false;
 enum class SetPicker {
     Closed,
     Load,
-    Compare
+    Compare,
+    Upload,
+    OnlineLoad,
+    OnlineCompare
 };
 static SetPicker picker = SetPicker::Closed;
 
@@ -34,10 +40,32 @@ static const CsvRows &primaryRows( )
     return openedFile.empty( ) ? (sessionOnly ? sessionRows : history) : openedSet.rows;
 }
 
-// Find the first file row in the set picker.
-static int pickerFileOffset( )
+// Prepare the selected measurements with a stable set name and timestamp for upload.
+static bool write_upload_csv( FILE *file, const CsvRows &rows, const std::string &name )
 {
-    return picker == SetPicker::Load ? 2 : 1;
+    std::string header = name.empty( ) ? result_header( ) : setHeader( ) + "\n";
+    if ( !file || fputs( header.c_str( ), file ) < 0 )
+    {
+        return false;
+    }
+    bool written = true;
+    std::string stamp = rows.saved;
+    bool useFirstStamp = stamp.empty( );
+    bool scanned = rows.scan( [&]( long, Record &row )
+    {
+        if ( !name.empty( ) )
+        {
+            if ( useFirstStamp )
+            {
+                stamp = row[1];
+                useFirstStamp = false;
+            }
+            row.push_back( name );
+            row.push_back( stamp );
+        }
+        written = written && write_csv_row( file, row );
+    } );
+    return scanned && written && fflush( file ) == 0;
 }
 
 // Build a display label for a saved result set.
@@ -289,6 +317,66 @@ static std::string setPath( const std::string &file )
     return std::string( setDirectory ) + "/" + file;
 }
 
+// Save exactly the offsets produced by one run under its start time.
+static bool saveRun( size_t begin, const std::string &started )
+{
+    CsvRows run;
+    run.path = sessionRows.path;
+    run.session = true;
+    run.saved = started;
+    run.sessionOffsets.assign( sessionRows.sessionOffsets.begin( ) + begin, sessionRows.sessionOffsets.end( ) );
+    run.count = run.sessionOffsets.size( );
+    if ( run.empty( ) || !ensure_results_directory( setDirectory ) )
+    {
+        return false;
+    }
+    std::string name = "Test " + started;
+    std::string base = started;
+    std::replace( base.begin( ), base.end( ), ':', '-' );
+    char tmp[32];
+    snprintf( tmp, sizeof( tmp ), "run-%08lx.tmp", (unsigned long)&sessionRows );
+    std::string temporary = setPath( tmp );
+    std::string file, path;
+    for ( unsigned n = 0; ; ++n )
+    {
+        std::string suffix = n ? "-" + number( n + 1 ) : "";
+        file = base + suffix + ".csv";
+        path = setPath( file );
+        CsvFile existing( path );
+        if ( existing.f )
+        {
+            continue;
+        }
+        FILE *f = fopen( temporary.c_str( ), "wb" );
+        if ( !f )
+        {
+            return false;
+        }
+        bool ok = write_upload_csv( f, run, name + suffix );
+        ok = fclose( f ) == 0 && ok;
+        if ( ok && publish_results_file( temporary.c_str( ), path.c_str( ) ) )
+        {
+            break;
+        }
+        remove( temporary.c_str( ) );
+        CsvFile otherWriter( path );
+        if ( !ok || !otherWriter.f )
+        {
+            return false;
+        }
+    }
+    if ( !loadSet( path.c_str( ), openedSet ) )
+    {
+        return false;
+    }
+    openedFile = file;
+    openedOnline = false;
+    referenceFile.clear( );
+    referenceSet = {};
+    clearFilters( );
+    return true;
+}
+
 // Enumerate the available saved result sets.
 static bool scanSets( )
 {
@@ -317,7 +405,7 @@ static bool validSetName( const std::string &s )
         return false;
     for ( unsigned char c : s )
         if ( !(c>='0'&&c<='9') && !(c>='A'&&c<='Z') && !(c>='a'&&c<='z') &&
-             c != ' ' && c != '-' && c != '_' )
+             c != ' ' && c != '-' && c != '_' && c != '\'' )
             return false;
     return true;
 }
@@ -327,7 +415,7 @@ static bool saveSet( )
 {
     if ( !validSetName( saveName ) )
     {
-        message = "Use 1-26 letters, digits, spaces, - or _.";
+        message = "Use 1-26 letters, digits, spaces, ', - or _.";
         return false;
     }
     const CsvRows &rows = primaryRows( );
@@ -385,7 +473,7 @@ static bool saveSet( )
 static void chooseSet( int index )
 {
     bool compare = picker == SetPicker::Compare;
-    int fileIndex = index - pickerFileOffset( );
+    int fileIndex = index;
     ResultSet incoming;
     std::string file = fileIndex >= 0 ? setFiles[fileIndex] : "";
     if ( !file.empty( ) && (!loadSet( setPath( file ).c_str( ), incoming )||incoming.rows.empty( )) )
@@ -395,14 +483,19 @@ static void chooseSet( int index )
     }
     if ( compare )
     {
-        referenceFile = file;
+        if ( file.empty( ) )
+        {
+            incoming.name = index == -2 ? "Local history" : "This session";
+            incoming.rows = index == -2 ? history : sessionRows;
+        }
+        referenceFile = file.empty( ) ? incoming.name : file;
         referenceSet = std::move( incoming );
     }
     else
     {
         openedFile = file;
         openedSet = std::move( incoming );
-        sessionOnly = index == 1;
+        sessionOnly = index == -1;
     }
     picker = SetPicker::Closed;
     scroll = 0;
@@ -410,7 +503,7 @@ static void chooseSet( int index )
     comparisonDirty = true;
     const auto &set = compare ? referenceSet : openedSet;
     message = file.empty( )
-                  ? (compare       ? "Comparison off."
+                  ? (compare       ? "Comparing with " + referenceFile
                       : sessionOnly ? "Measurements since DruidFire started."
                                     : "Showing local history.")
                   : setCaption( set, file ) + " | " + (set.saved.empty( ) ? "Local CSV" : set.saved) +
