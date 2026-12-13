@@ -16,6 +16,11 @@ Changes since 1.0
   hide DruidFire and double-click its Workbench icon to restore the
   window. Keep DruidFire.info beside the executable for its chip artwork.
 
+Online results viewer
+---------------------
+Browse published DruidFire benchmark results in a web browser:
+https://druidscave.alwaysdata.net/
+
 Requirements and installation
 -----------------------------
 AmigaOS 3.x, a 68020 or later and a hardware FPU (68881/68882 or
