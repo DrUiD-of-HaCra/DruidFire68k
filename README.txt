@@ -12,10 +12,7 @@ New in 1.1.1
 * Send publishes a run directly from RAM.
 * The Results website link (WWW in small windows) opens the online
   viewer through openurl.library and a configured browser.
-* Run all - 42 screen modes repeats graphics tests across seven sizes,
-  three colour depths and two display modes. CPU, memory and audio
-  tests run once.
-* Hover over the benchmark controls for help.
+* Major interface changes in the Benchmarks and Results tabs.
 * SDL12-RTG r3 avoids extra pixel conversions on Picasso96.
 * The rotozoomer can draw directly into 8-bit and 16-bit SDL surfaces.
 * AVS and MilkDrop keep RGB checksums comparable across screen formats.
