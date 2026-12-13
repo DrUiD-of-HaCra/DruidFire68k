@@ -171,14 +171,19 @@ static void drawResults( const UILayout &l )
                                   : "Sending is disabled. Start online with server.txt installed." );
         }
     }
-    int headY = l.small || l.lowTop ? 0 : 2;
-    button( ui.w - (l.small ? 106 : 170), headY, l.small ? 65 : 96, l.small ? 13 : 20, "Bench test", 238 );
-    button( ui.w - (l.small ? 39 : 70), headY, l.small ? 36 : 62, l.small ? 13 : 20, "Reset", 239 );
+    const int filterActionW = l.small ? 64 : 96;
+    const int filterActionX = ui.w - 8 - filterActionW;
+    const int filterY = l.contentY + l.resultControlStep;
+    const int filterH = l.resultControlStep - 3;
+    button( filterActionX, filterY, filterActionW, filterH, "Bench test", 238, false, true, ButtonStyle::Normal,
+            "Filter results by the selected benchmark and its configuration." );
+    button( filterActionX, filterY + l.resultControlStep, filterActionW, filterH, "Reset", 239, false, true,
+            ButtonStyle::Normal, "Clear all results filters." );
     const char *emptyLabels[] = { "Group", "Size", "Bits", "Window/full", "Test", "Render", "Vis", "BFC" };
     const int widths[][5] = { { 0, 20, 53, 70, 100 }, { 0, 38, 61, 79, 100 } };
     for ( int f = 0; f < FieldCount; f++ )
     {
-        int row = f / 4, col = f % 4, space = ui.w - 16;
+        int row = f / 4, col = f % 4, space = filterActionX - 8;
         int left = 8 + space * widths[row][col] / 100, right = 8 + space * widths[row][col + 1] / 100;
         std::string label = filters[f].empty( ) ? emptyLabels[f] : filters[f];
         if ( f == Bits && !filters[f].empty( ) )
@@ -187,8 +192,8 @@ static void drawResults( const UILayout &l )
             label = "RAM";
         if ( f == ScreenMode && label == "Window/full" && compact )
             label = "Win/Full";
-        button( left, l.contentY + l.resultControlStep * (row+1), right - left - 3,
-                 l.resultControlStep - 3, label.c_str( ), 224 + f, filterMenu == f || !filters[f].empty( ) );
+        button( left, filterY + row * l.resultControlStep, right - left - 3, filterH,
+                label.c_str( ), 224 + f, filterMenu == f || !filters[f].empty( ) );
     }
     ui.rect( 8, l.tableY, l.listW, l.tableH, 0xd7dfeb );
     if ( filterMenu >= 0 )

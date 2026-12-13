@@ -1,6 +1,6 @@
 #pragma once
 #include <algorithm>
-#include "version.h"
+#include "platform.h"
 enum {
     TabAbout,
     TabSystem,
@@ -11,10 +11,10 @@ enum {
 constexpr int tabButtonBase = 100;
 // All coordinates refer to SDL client pixels; no scale or border offset.
 struct UILayout {
-    int w, h, contentY = 54, tableY, listY, listH, rows, rowH = 18, footerY, detailY, detailH, creditY;
-    int left = 8, listW, barX, barW = 16, resultControlStep, controlH = 22, controlStep = 26, tableH = 20,
-        tabY, tabH;
-    bool lowTop, small;
+    static constexpr int tabY = 1;
+    int w, h, contentY, tableY, listY, listH, rows, rowH = 18, footerY, detailY, detailH, creditY;
+    int left = 8, listW, barX, barW = 16, resultControlStep, controlH = 22, controlStep = 26, tableH = 20, tabH;
+    bool small;
 
     // Select the small font for compact layouts.
     static bool usesSmallFont( int width )
@@ -27,19 +27,6 @@ struct UILayout {
     {
         return usesSmallFont( width ) || height < 250;
     }
-    static constexpr char title[] = "DruidFire by Daniel 'DrUiD'";
-
-    // Calculate the right boundary of the title area.
-    int titleRight( int tab ) const
-    {
-        return w - (tab == TabResults ? (small ? 106 : 170) : 0);
-    }
-
-    // Wrap the title to the available width.
-    bool wrapTitle( int tab ) const
-    {
-        return titleRight( tab ) - 16 < int( sizeof( title ) - 1 ) * 6;
-    }
 
     // Calculate the line spacing used for credits.
     int creditPitch( ) const
@@ -50,10 +37,8 @@ struct UILayout {
     // Calculate control positions for the given window size.
     UILayout( int width, int height, int tab, int creditLines = 0, bool catalogue = false ) : w( width ), h( height )
     {
-        lowTop = h < 216 || (tab==TabResults&&h<268);
-        if ( lowTop )
+        if ( h < 216 || (tab==TabResults&&h<268) )
         {
-            contentY = 44;
             rowH = 16;
         }
         if ( tab == TabResults && w < 580 )
@@ -64,13 +49,10 @@ struct UILayout {
         detailH = tab == TabAbout ? 0 : tab < TabBenchmarks ? 30 : (h >= 400 ? 64 : h >= 300 ? 36 : 0);
         resultControlStep = h < 190 ? 21 : 24;
         small = usesSmallFont( w );
-        tabY = lowTop ? 22 : 28;
-        tabH = lowTop ? 20 : 22;
+        tabH = h < 216 ? 20 : 22;
         if ( small )
         {
-            tabY = 14;
             tabH = 13;
-            contentY = 29;
             controlH = 13;
             controlStep = resultControlStep = 15;
             tableH = 12;
@@ -80,12 +62,8 @@ struct UILayout {
             barX = w - barW - 3;
             listW = barX - left - 2;
             detailH = tab == TabAbout ? 0 : tab < TabBenchmarks ? 17 : 12;
-            if ( wrapTitle( tab ) )
-            {
-                tabY += 8;
-                contentY += 8;
-            }
         }
+        contentY = tabY + tabH + (small ? 2 : 4);
         if ( creditLines && small )
             detailH = 0;
         if ( creditLines && !small && h < 250 )

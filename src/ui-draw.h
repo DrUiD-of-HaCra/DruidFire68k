@@ -274,21 +274,8 @@ static void drawUI( )
     auto credits = selectedCredits( );
     UILayout l( ui.w, ui.h, tab, credits.size( ), inCatalogue( ) );
     std::string hint;
-    bool low = l.lowTop;
     buttons.clear( );
     ui.clear( 0xf4f5f7 );
-    ui.rect( 0, 0, ui.w, l.small ? l.tabY - 1 : low ? 20 : 24, 0x253c61 );
-    int titleWidth = l.titleRight( tab ) - 16;
-    bool compactTitle = l.small || titleWidth < int( sizeof( UILayout::title ) - 1 ) * 8;
-    if ( l.wrapTitle( tab ) )
-    {
-        uiText( 8, 1, "DruidFire by", 0xffffff, true );
-        uiText( 8, 10, "Daniel 'DrUiD'", 0xffffff, true );
-    }
-    else
-    {
-        uiText( 8, l.small ? 3 : 5, UILayout::title, 0xffffff, compactTitle );
-    }
     const char *names[] = { "About",    "System", "CPU",        "Memory",
                             "Graphics", "Audio",  "Benchmarks", "Results" };
     const char *shortNames[] = { "About", "Sys", "CPU", "RAM", "Gfx", "Audio", "Tests", "Log" };
