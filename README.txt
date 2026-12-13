@@ -7,32 +7,30 @@ from AmigaShell.
 
 New in 1.1.1
 ------------
-* Interactive runs stay in RAM until you quit. In Results, choose Save
-  to write a named CSV in the Results drawer, or Send to publish a run
-  directly from RAM. Save anything you want to keep before quitting.
-  Previous CSV files are available under Local history and saved sets.
+* Interactive runs stay in RAM until you quit. Use Save in Results to
+  keep a named CSV in the Results drawer. Save before quitting.
+* Send publishes a run directly from RAM.
+* The Results website link (WWW in small windows) opens the online
+  viewer through openurl.library and a configured browser.
 * Run all - 42 screen modes repeats graphics tests across seven sizes,
   three colour depths and two display modes. CPU, memory and audio
-  tests run once. Hover over the controls for help.
-* SDL12-RTG r3 avoids extra pixel conversions on Picasso96. The
-  rotozoomer can draw directly into 8-bit and 16-bit SDL surfaces.
-  AVS and MilkDrop keep RGB checksums comparable across screen formats.
+  tests run once.
+* Hover over the benchmark controls for help.
+* SDL12-RTG r3 avoids extra pixel conversions on Picasso96.
+* The rotozoomer can draw directly into 8-bit and 16-bit SDL surfaces.
+* AVS and MilkDrop keep RGB checksums comparable across screen formats.
 
 Introduced in 1.1.0
 -------------------
-* Browse, search and compare local and online results by name or
-  hardware. The original automatic CSV saves are now manual.
+* Search local and online results by name or hardware and compare two
+  sets side by side.
 * Minimise DruidFire with the minus button. Double-click its Workbench
-  icon to restore the window. Keep DruidFire.info beside the executable.
+  icon to restore the window.
 
 Online results viewer
 ---------------------
 Browse published sets and compare them from any web browser at
 https://druidscave.alwaysdata.net/
-
-In Results, click Results website (WWW in small windows) to open the
-viewer through openurl.library and a configured browser. You can also
-type the address directly into a browser on another computer.
 
 Requirements and installation
 -----------------------------
@@ -42,6 +40,8 @@ CLI graphics benchmarks render in memory. AHI is used for audio playback.
 The supplied programs include SDL. Extract druidfire.lha to a writable
 location and open the DruidFire drawer. When upgrading, keep your
 results.csv, saved Results drawer and any customised server.txt.
+Open Local history to see earlier results.csv measurements. Keep
+DruidFire.info beside the executable for its Workbench artwork.
 
 Networking is optional. Only online browsing, downloads and uploads
 require a running AmiTCP-compatible TCP/IP stack providing
