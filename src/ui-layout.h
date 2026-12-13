@@ -27,7 +27,7 @@ struct UILayout {
     {
         return usesSmallFont( width ) || height < 250;
     }
-    static constexpr char title[] = "DruidFire " DRUIDFIRE_VERSION " by Daniel 'DrUiD' Betke 2026";
+    static constexpr char title[] = "DruidFire by Daniel 'DrUiD'";
 
     // Calculate the right boundary of the title area.
     int titleRight( int tab ) const

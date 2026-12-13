@@ -608,7 +608,7 @@ static bool openUI( )
         if ( !resizeUI( w, h ) )
             return false;
     }
-    SDL_WM_SetCaption( "DruidFire by Daniel 'DrUiD' Betke", "DruidFire" );
+    SDL_WM_SetCaption( "DruidFire " DRUIDFIRE_VERSION, "DruidFire" );
     window_add_iconify( );
     // A newly created/restored window has no valid UI pixels yet. Do not wait
     // for a mouse action or for a backend-dependent expose notification.

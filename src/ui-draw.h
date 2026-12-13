@@ -282,16 +282,13 @@ static void drawUI( )
     bool compactTitle = l.small || titleWidth < int( sizeof( UILayout::title ) - 1 ) * 8;
     if ( l.wrapTitle( tab ) )
     {
-        uiText( 8, 1, "DruidFire " DRUIDFIRE_VERSION " by", 0xffffff, true );
-        uiText( 8, 10, "Daniel 'DrUiD' Betke 2026", 0xffffff, true );
+        uiText( 8, 1, "DruidFire by", 0xffffff, true );
+        uiText( 8, 10, "Daniel 'DrUiD'", 0xffffff, true );
     }
     else
     {
         uiText( 8, l.small ? 3 : 5, UILayout::title, 0xffffff, compactTitle );
     }
-    int badgeX = l.titleRight( tab ) - 140;
-    if ( !low && badgeX >= 16 + int( sizeof( UILayout::title ) - 1 ) * (compactTitle ? 6 : 8) )
-        fitted( badgeX, 5, 132, "68k / RTG / AHI", 0xb9d0ef );
     const char *names[] = { "About",    "System", "CPU",        "Memory",
                             "Graphics", "Audio",  "Benchmarks", "Results" };
     const char *shortNames[] = { "About", "Sys", "CPU", "RAM", "Gfx", "Audio", "Tests", "Log" };
