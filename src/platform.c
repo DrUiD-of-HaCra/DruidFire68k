@@ -6,6 +6,7 @@
 #include <libraries/configvars.h>
 #include <devices/timer.h>
 #include <proto/exec.h>
+#include <inline/macros.h>
 #include <proto/dos.h>
 #include <proto/timer.h>
 #include <proto/expansion.h>
@@ -21,6 +22,20 @@
 #include <string.h>
 
 struct Library *P96Base, *AHIBase;
+
+// Call URL_OpenA through the optional OpenURL library.
+int open_results_viewer( void )
+{
+    struct Library *base = OpenLibrary( ( STRPTR ) "openurl.library", 0 );
+    ULONG opened;
+    if ( !base )
+    {
+        return 0;
+    }
+    opened = LP2( 30, ULONG, URL_OpenA, const char *, RESULT_VIEWER_URL, a0, APTR, NULL, a1, , base );
+    CloseLibrary( base );
+    return opened != 0;
+}
 
 // Create the result directory if necessary.
 int ensure_results_directory( const char *path )

@@ -61,7 +61,7 @@ static void drawResults( const UILayout &l )
         onlineNameField( 12, y, width, loadH, "Enter a name" );
         y += loadH + 5;
         int w = l.small ? 80 : 105;
-        button( 12, y, w, loadH, "Not now", 250 );
+        button( 12, y, w, loadH, "Cancel", 250 );
         button( 18 + w, y, w, loadH, "Send", 240 );
         return;
     }
@@ -142,17 +142,33 @@ static void drawResults( const UILayout &l )
     }
     if ( namingSet )
     {
-        button( 8, l.contentY, ui.w - 16, loadH, (saveName + "_").c_str( ), 223, true );
+        int w = l.small ? 46 : 68;
+        int inputW = ui.w - 24 - 2 * w;
+        int chars = (inputW-8) / uiCharWidth( ) - 1;
+        std::string input = saveName.empty( ) ? "Set name" : saveName.substr( std::max( 0, int( saveName.size( ) ) - chars ) );
+        ui.rect( 8, l.contentY, inputW, loadH, 0x315c92 );
+        ui.rect( 9, l.contentY + 1, inputW - 2, loadH - 2, 0xffffff );
+        fitted( 12, l.contentY + (loadH-(l.small ? 8 : 12)) / 2, inputW - 8, input + "_" );
+        button( ui.w - 12 - 2 * w, l.contentY, w, loadH, "Save", 223, true );
+        button( ui.w - 8 - w, l.contentY, w, loadH, "Cancel", 250 );
     }
     else
     {
-        const int columns = openedOnline ? 3 : 4;
-        button( l.cellX( 0, columns ), l.contentY, l.cellW( columns ), loadH, "Back", openedOnline ? 241 : 221 );
-        button( l.cellX( 1, columns ), l.contentY, l.cellW( columns ), loadH, compare ? "End compare" : "Compare...", compare ? 252 : 222 );
-        button( l.cellX( 2, columns ), l.contentY, l.cellW( columns ), loadH, "Save as", 223 );
+        int navW = std::min( l.cellW( 4 ), l.small ? 56 : 112 );
+        int x = 8 + 2 * (navW+4);
+        int actionW = openedOnline ? ui.w - x - 8 : (ui.w-x-12) / 2;
+        button( 8, l.contentY, navW, loadH, "Back", openedOnline ? 241 : 221 );
+        button( 12 + navW, l.contentY, navW, loadH, compare ? (compact ? "End A/B" : "End compare") : "Compare", compare ? 252 : 222 );
+        button( x, l.contentY, actionW, loadH, captionFor( actionW, "Save results on disk", "Save to disk", "Save" ),
+                223, false, !primaryRows( ).empty( ), ButtonStyle::Result,
+                "Name and save this set as a CSV file in the Results drawer." );
         if ( !openedOnline )
         {
-            button( l.cellX( 3, columns ), l.contentY, l.cellW( columns ), loadH, "Send", 249, false, onlineEnabled );
+            button( x + actionW + 4, l.contentY, actionW, loadH,
+                    captionFor( actionW, "Send results to server", "Send to server", "Send" ),
+                    249, false, onlineEnabled && !primaryRows( ).empty( ), ButtonStyle::Result,
+                    onlineEnabled ? "Name and publish this set with its hardware details on the server."
+                                  : "Sending is disabled. Start online with server.txt installed." );
         }
     }
     int headY = l.small || l.lowTop ? 0 : 2;

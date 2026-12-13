@@ -64,7 +64,7 @@ try
     }
     if ( !$SdlRoot )
     {
-        $zip = Get-InputFile 'SDL12-RTG-1.2.14-r3.zip' 'https://github.com/DrUiD-of-HaCra/SDL12-RTG/releases/download/1.2.14-r3/SDL12-RTG.zip' '8f3198b8e168d99a51bdb46dc19332afcfb5e4c28679947a9fce20887cbb40e0'
+        $zip = Get-InputFile 'SDL12-RTG-1.2.14-r3.zip' 'https://github.com/DrUiD-of-HaCra/SDL12-RTG/releases/download/1.2.14-r3/SDL12-RTG.zip' '499d272a7d4e3fc9b5c87b8084c9515b6ab6dd81dacadff25d514c39eb479e1d'
         Invoke-BuildTool 'tar.exe' @( '-xf', $zip, '-C', $inputDir, 'SDL12-RTG/include', 'SDL12-RTG/lib/libSDL.a' )
         $SdlRoot = Join-Path $inputDir 'SDL12-RTG'
     }

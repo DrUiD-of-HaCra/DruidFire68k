@@ -208,6 +208,7 @@ static const int sizes[][2] = { { 320, 256 },
 #endif
 };
 static const int depths[] = { 8, 16, 32 };
+static constexpr int screenModes = 7 * 3 * 2;
 static Hardware hw;
 static SDL_Surface *display = 0;
 static Canvas frame;
@@ -327,6 +328,22 @@ static std::string label = "Unspecified hardware / edit run label",
                    message = "Ready. Select a benchmark; ESC cancels a running test.";
 static const char *csvPath = "results.csv";
 static CsvRows history;
+static char sessionPath[48];
+
+// Keep interactive measurements on the RAM disk until the user saves a set.
+static void startSession( )
+{
+    for ( unsigned n = 0; ; ++n )
+    {
+        snprintf( sessionPath, sizeof( sessionPath ), "RAM:df-%08lx-%u.csv", (unsigned long)&history, n );
+        CsvFile existing( sessionPath );
+        if ( !existing.f )
+        {
+            csvPath = sessionPath;
+            return;
+        }
+    }
+}
 static bool historyLoaded = false;
 static int latestRow[testCount];
 static std::string latestScore[testCount];
@@ -715,14 +732,18 @@ static bool record( Result &r )
     long offset, end;
     if ( !append_result( csvPath, r, &offset, &end ) )
     {
-        message = "ERROR: could not append results CSV (disk full, read-only or incompatible header).";
+        message = sessionPath[0] ? "Cannot store measurement. Check free RAM." :
+                  "ERROR: could not append results CSV (disk full, read-only or incompatible header).";
         logline( message.c_str( ) );
         return false;
     }
     char summary[256];
     snprintf( summary, sizeof( summary ), "%s: %s %.5g %s / %.3f s / %dx%dx%d", r.status.c_str( ),
                r.test.c_str( ), r.value, r.unit.c_str( ), r.seconds, r.aw, r.ah, r.ab );
-    logline( summary );
+    if ( !sessionPath[0] )
+    {
+        logline( summary );
+    }
     message = summary;
     // Another writer may have appended since our last scan, including between groups.
     if ( history.path != csvPath ||
@@ -972,6 +993,13 @@ static Result executeTest( int i, bool keepDisplay )
             surface.attach( display );
             upload.prepare( display );
         }
+        const bool packedRoto = isDemo && effect == demo::Rotozoomer && !consoleOnly && !upload.active( ) &&
+                     display && display->pixels && !SDL_MUSTLOCK( display ) &&
+                     !(display->flags & (SDL_HWSURFACE | SDL_OPENGL | SDL_DOUBLEBUF)) &&
+                     frame.w == display->w && frame.h == display->h &&
+                     frame.outputBytes == display->format->BytesPerPixel &&
+                     (frame.outputBytes == 1 || (frame.outputBytes == 2 && !(display->pitch & 1)));
+        float lastRotoTime = 0;
         auto presentFrame = [&]( )
         {
             return consoleOnly || surface.present( ) || upload.present( frame, display ) || show( frame );
@@ -1016,12 +1044,21 @@ static Result executeTest( int i, bool keepDisplay )
         {
             double a = bench_now( );
             float animationSeconds = n ? static_cast<float>( a - start ) : 0.0f;
-            if ( isDemo )
+            if ( packedRoto )
+            {
+                lastRotoTime = animationSeconds;
+                effects.drawPackedRoto( animationSeconds, display->pixels, display->pitch, frame.outputBytes );
+            }
+            else if ( isDemo )
                 effects.drawTimed( effect, animationSeconds );
             else
                 renderGraphics( frame, integer, i, n, animationSeconds );
             double b = bench_now( );
-            if ( !presentFrame( ) )
+            if ( packedRoto )
+            {
+                SDL_UpdateRect( display, 0, 0, 0, 0 );
+            }
+            else if ( !presentFrame( ) )
             {
                 r.status = "ERROR";
                 r.detail = SDL_GetError( );
@@ -1058,6 +1095,11 @@ static Result executeTest( int i, bool keepDisplay )
         r.value = n / elapsed;
         r.render = n ? 1000 * renderTime / n : 0;
         r.present = n ? 1000 * presentTime / n : 0;
+        // Keep the final canvas and its checksum available to existing callers.
+        if ( packedRoto )
+        {
+            effects.drawTimed( effect, lastRotoTime );
+        }
         r.checksum = frame.checksum( );
         if ( r.status == "OK" )
         {
@@ -1066,12 +1108,16 @@ static Result executeTest( int i, bool keepDisplay )
             if ( consoleOnly )
                 r.detail += "; offscreen CPU raster";
             else
-                r.detail += surface.active( ) ? "; CPU raster directly on SDL software surface + RTG"
+                r.detail += (surface.active( ) || packedRoto) ? "; CPU raster directly on SDL software surface + RTG"
                                               : "; CPU raster in target pixel format + surface copy + RTG";
             if ( !consoleOnly )
                 r.detail += "; fps includes polling; render/present separate";
             if ( isDemo && demo::dotTest( effect ) )
                 r.detail += "; 8192 moving points";
+        }
+        if ( packedRoto )
+        {
+            r.target += "; upload=SDL-direct-packed-roto";
         }
         if ( surface.active( ) )
             r.target += "; upload=SDL-direct32-v1";
@@ -1322,6 +1368,16 @@ static bool chosenTest( int type, int i )
            (type==7&&i>=firstVisual&&i<graphicsEnd);
 }
 
+// Only graphics measurements depend on the display mode.
+static int testPasses( int type, int id, bool sweep )
+{
+    if ( !chosenTest( type, id ) )
+    {
+        return 0;
+    }
+    return sweep && graphicsTest( id ) ? screenModes : 1;
+}
+
 // Run the tests in the selected group.
 static void runGroup( int type, bool sweep = false, bool interactive = false )
 {
@@ -1337,11 +1393,11 @@ static void runGroup( int type, bool sweep = false, bool interactive = false )
     bool ok = true;
     int skipped = 0, completed = 0;
     groupIndex = groupTotal = 0;
-    for ( int i = 0; i < testCount; i++ )
-        if ( chosenTest( type, i ) )
-            ++groupTotal;
-    groupTotal *= sweep ? 42 : 1;
-    for ( int pass = 0; pass < (sweep ? 42 : 1) && !cancel && !quit && ok; pass++ )
+    for ( int i = 0; i < testCount; ++i )
+    {
+        groupTotal += testPasses( type, i, sweep );
+    }
+    for ( int pass = 0; pass < (sweep ? screenModes : 1) && !cancel && !quit && ok; ++pass )
     {
         if ( sweep )
         {
@@ -1352,7 +1408,7 @@ static void runGroup( int type, bool sweep = false, bool interactive = false )
         for ( int row = 0; row < testCount && !cancel && !quit && ok; row++ )
         {
             int i = testAtRow( row );
-            if ( chosenTest( type, i ) )
+            if ( pass < testPasses( type, i, sweep ) )
             {
                 ++groupIndex;
                 Result r = runTest( i, true );
@@ -1380,16 +1436,14 @@ static void runGroup( int type, bool sweep = false, bool interactive = false )
     if ( ok && skipped )
         message = number( skipped ) + " skipped. See requirements or result details.";
     if ( cancel )
-        message = "Stopped. Completed records retained; interrupted test marked CANCELLED.";
-    if ( interactive && completed > 0 )
+        message = "Stopped. Completed measurements are available in Results.";
+    if ( interactive && completed > 0 && !quit )
     {
-        if ( !saveRun( firstOffset, started ) )
+        viewRun( firstOffset, started );
+        if ( ok )
         {
-            message = "Measurements retained in history. Could not save the separate set.";
-        }
-        else if ( onlineEnabled && ok && !quit && !cancel )
-        {
-            showUpload( true );
+            message = std::string( cancel ? "Stopped. " : "" ) + number( completed ) + " done, " +
+                      number( skipped ) + " skipped. Save before exit.";
         }
     }
     drawUI( );
@@ -1477,7 +1531,6 @@ static void action( int id )
         namingSet = false;
         picker = SetPicker::Closed;
         filterMenu = -1;
-        afterRun = false;
         if ( tab == TabResults )
         {
             searchText.clear( );
@@ -1553,10 +1606,7 @@ static void action( int id )
         runGroup( id - 210, false, true );
     if ( id == 215 )
     {
-        if ( !graphicsTest( selected ) )
-            message = "Select a graphics test for the mode sweep.";
-        else
-            runGroup( -2, true, true );
+        runGroup( -1, true, true );
     }
     if ( id == 218 )
         runGroup( 6, false, true );
@@ -1598,19 +1648,24 @@ static void action( int id )
         resetResultView( );
         return;
     }
-    if ( id == 249 )
+    if ( id == 253 )
     {
-        showUpload( false );
+        message = open_results_viewer( ) ? "Opened " RESULT_VIEWER_URL : "Open manually " RESULT_VIEWER_URL;
+        return;
+    }
+    if ( id == 249 && onlineEnabled && !openedOnline )
+    {
+        showUpload( );
         return;
     }
     if ( id == 250 )
     {
         editingOnlineName = false;
-        if ( (picker==SetPicker::Upload&&afterRun) || picker == SetPicker::Load || picker == SetPicker::OnlineLoad )
+        if ( picker == SetPicker::Load || picker == SetPicker::OnlineLoad )
         {
             tab = TabBenchmarks;
         }
-        afterRun = false;
+        namingSet = false;
         resetResultView( );
         if ( tab == TabBenchmarks )
         {
@@ -1661,7 +1716,7 @@ static void action( int id )
         }
         return;
     }
-    if ( id == 240 )
+    if ( id == 240 && picker == SetPicker::Upload && onlineEnabled && !openedOnline )
     {
         auto first = draftOnlineName.find_first_not_of( ' ' );
         if ( first == std::string::npos )
@@ -1747,6 +1802,8 @@ static bool uiEvent( const SDL_Event &e )
     }
     if ( e.type == SDL_VIDEORESIZE )
     {
+        hoveredHelp = nullptr;
+        hoveredTest = -1;
         if ( !resizeUI( e.resize.w, e.resize.h ) )
         {
             quit = true;
@@ -1756,9 +1813,10 @@ static bool uiEvent( const SDL_Event &e )
         scrollbar.dragging = false;
         return true;
     }
-    if ( e.type == SDL_ACTIVEEVENT && !e.active.gain && hoveredTest >= 0 )
+    if ( e.type == SDL_ACTIVEEVENT && !e.active.gain && (hoveredTest>=0||hoveredHelp) )
     {
         hoveredTest = -1;
+        hoveredHelp = nullptr;
         return true;
     }
     if ( needsRepaint( e ) )
@@ -1773,21 +1831,32 @@ static bool uiEvent( const SDL_Event &e )
         if ( scrollbar.move( e.motion.y ) )
         {
             hoveredTest = -1;
+            hoveredHelp = nullptr;
             scroll = scrollbar.value;
             return true;
         }
         int next = -1;
-        if ( tab == TabBenchmarks && !scrollbar.dragging )
+        const char *help = nullptr;
+        if ( !scrollbar.dragging )
+        {
             for ( const auto &b : buttons )
-                if ( b.id >= 300 && b.id < 300 + testCount && e.motion.x >= b.x && e.motion.x < b.x + b.w &&
+            {
+                if ( e.motion.x >= b.x && e.motion.x < b.x + b.w &&
                      e.motion.y >= b.y && e.motion.y < b.y + b.h )
                 {
-                    next = b.id - 300;
+                    help = b.help;
+                    if ( tab == TabBenchmarks && b.id >= 300 && b.id < 300 + testCount )
+                    {
+                        next = b.id - 300;
+                    }
                     break;
                 }
-        if ( hoveredTest != next )
+            }
+        }
+        if ( hoveredTest != next || hoveredHelp != help )
         {
             hoveredTest = next;
+            hoveredHelp = help;
             return true;
         }
         return false;
@@ -1800,13 +1869,15 @@ static bool uiEvent( const SDL_Event &e )
     }
     if ( e.type == SDL_MOUSEBUTTONDOWN )
     {
+        bool hadHint = hoveredTest >= 0 || hoveredHelp;
+        hoveredHelp = nullptr;
+        hoveredTest = -1;
         if ( e.button.button == 4 || e.button.button == 5 )
         {
-            hoveredTest = -1;
             int old = scroll;
             scroll += e.button.button == 4 ? -3 : 3;
             clampScroll( );
-            return old != scroll;
+            return hadHint || old != scroll;
         }
         if ( e.button.button == 1 )
         {
@@ -1815,7 +1886,6 @@ static bool uiEvent( const SDL_Event &e )
                 scroll = scrollbar.value;
                 return true;
             }
-            hoveredTest = -1;
             auto copy = buttons;
             for ( auto &b : copy )
                 if ( e.button.x >= b.x && e.button.x < b.x + b.w && e.button.y >= b.y &&
@@ -1825,11 +1895,12 @@ static bool uiEvent( const SDL_Event &e )
                     return true;
                 }
         }
-        return false;
+        return hadHint;
     }
     if ( e.type == SDL_KEYDOWN )
     {
         hoveredTest = -1;
+        hoveredHelp = nullptr;
         SDLKey k = e.key.keysym.sym;
         if ( editingOnlineName )
         {
@@ -1839,8 +1910,7 @@ static bool uiEvent( const SDL_Event &e )
             }
             else if ( k == SDLK_ESCAPE )
             {
-                editingOnlineName = false;
-                showUpload( afterRun );
+                action( 250 );
             }
             else if ( k == SDLK_BACKSPACE && !draftOnlineName.empty( ) )
             {
@@ -1971,6 +2041,10 @@ struct AppResources {
     // Release application resources at shutdown.
     ~AppResources( )
     {
+        if ( sessionPath[0] )
+        {
+            remove( sessionPath );
+        }
         framePresenter.invalidate( );
         frame.release( );
         ui.release( );
@@ -1990,6 +2064,7 @@ int main( int argc, char **argv )
 {
     bool baseline = false;
     bool benchmarkFill = false;
+    bool explicitResults = false;
     for ( int i = 1; i < argc; i++ )
     {
         if ( !strcmp( argv[i], "--offline" ) )
@@ -2032,9 +2107,16 @@ int main( int argc, char **argv )
         else if ( !strcmp( argv[i], "--benchmark-all" ) )
             baseline = true;
         else if ( !strcmp( argv[i], "--results" ) && i + 1 < argc )
+        {
             csvPath = argv[++i];
+            explicitResults = true;
+        }
         else if ( !strcmp( argv[i], "--label" ) && i + 1 < argc )
             label = argv[++i];
+    }
+    if ( !explicitResults )
+    {
+        startSession( );
     }
     AppResources resources;
     logfile = fopen( "last-run.log", "w" );

@@ -263,10 +263,9 @@ class ImageEffects {
     }
 
     // Rotate and scale the texture into the canvas.
-    template <bool Lit> void rotozoom( Pose pose )
+    template <bool Lit, typename Pixel> void rotozoom( Pose pose, Pixel *dst, int stride )
     {
         const int width = c.w, height = c.h;
-        auto *dst = c.p;
         int scale = 200 + fast::mul( 160, wave( pose.phase( 16 ) ) ), angle = pose.phase( 17 );
         int du = fast::mul( scale, wave( angle + 1024 ) ), dv = fast::mul( scale, wave( angle ) );
         // The moving directional light is expressed in the rotating tile's frame.
@@ -281,7 +280,7 @@ class ImageEffects {
                 lightY[uint8_t( i )] = i * ly;
             }
         }
-        for ( int y = 0; y < height; y++, dst += width )
+        for ( int y = 0; y < height; y++, dst += stride )
         {
             int u = -(width/2) * du - (y-height/2) * dv,
                 v = -(width/2) * dv + (y-height/2) * du;
@@ -595,6 +594,12 @@ class ImageEffects {
 
   public:
 
+    // Draw the rotozoomer into native pixel rows with the surface stride.
+    template <typename Pixel> void drawPackedRoto( Pose pose, Pixel *pixels, int stride )
+    {
+        rotozoom<false>( pose, pixels, stride );
+    }
+
     // Bind the effect renderer to its canvas.
     explicit ImageEffects( ab::Canvas &canvas ) : c( canvas )
     {
@@ -751,7 +756,7 @@ class ImageEffects {
             plasma( n );
             break;
         case Rotozoomer:
-            rotozoom<false>( n );
+            rotozoom<false>( n, c.p, c.w );
             break;
         case TextureTunnel:
             tunnel( n );
@@ -766,7 +771,7 @@ class ImageEffects {
             bump( n );
             break;
         case LitRotozoomer:
-            rotozoom<true>( n );
+            rotozoom<true>( n, c.p, c.w );
             break;
         case ReliefTorus:
             torus( n );

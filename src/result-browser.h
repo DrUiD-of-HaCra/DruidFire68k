@@ -127,11 +127,7 @@ static void listLocal( bool compare )
     scroll = 0;
     localPage.clear( );
     submittedSearch = searchText;
-    if ( !scanSets( ) )
-    {
-        message = "Cannot open Results drawer.";
-        return;
-    }
+    bool diskAvailable = scanSets( );
     std::vector<std::string> terms;
     size_t start = searchText.find_first_not_of( ' ' );
     while ( start != std::string::npos )
@@ -140,20 +136,24 @@ static void listLocal( bool compare )
         terms.push_back( lowerText( searchText.substr( start, end - start ) ) );
         start = searchText.find_first_not_of( ' ', end );
     }
-    for ( int i = -2; i < int( setFiles.size( ) ); ++i )
+    if ( sessionPath[0] )
+    {
+        legacyHistory = read_results( "results.csv" );
+    }
+    for ( int i = -2 - int( sessionRuns.size( ) ); i < int( setFiles.size( ) ); ++i )
     {
         ResultSet set;
         if ( i >= 0 && !loadSet( setPath( setFiles[i] ).c_str( ), set ) )
         {
             continue;
         }
-        const CsvRows &rows = i == -2 ? history : i == -1 ? sessionRows : set.rows;
+        const CsvRows &rows = i < 0 ? localRows( i ) : set.rows;
         if ( rows.empty( ) )
         {
             continue;
         }
-        LocalItem item{ i, i == -2 ? "Local history" : i == -1 ? "This session" :
-                        setCaption( set, setFiles[i] ), set.saved, "", rows.size( ) };
+        LocalItem item{ i, i <= -3 ? sessionRuns[-3-i].name : i == -2 ? "Local history" :
+                        i == -1 ? "This session" : setCaption( set, setFiles[i] ), rows.saved, "", rows.size( ) };
         auto firstRow = rows.firstRow( );
         if ( firstRow.empty( ) )
         {
@@ -189,17 +189,21 @@ static void listLocal( bool compare )
     }
     std::stable_sort( localPage.begin( ), localPage.end( ), []( const LocalItem &a, const LocalItem &b )
     {
+        if ( (a.index<=-3) != (b.index<=-3) )
+        {
+            return a.index <= -3;
+        }
         if ( (a.index<0) != (b.index<0) )
         {
             return a.index >= 0;
         }
         return a.date > b.date;
     } );
-    message.clear( );
+    message = diskAvailable ? "" : "Cannot open Results drawer. Showing available measurements.";
 }
 
 // Prepare a publication draft from the selected local set.
-static void showUpload( bool justFinished )
+static void showUpload( )
 {
     const CsvRows &rows = primaryRows( );
     Record row = rows.firstRow( );
@@ -208,15 +212,17 @@ static void showUpload( bool justFinished )
         message = "Cannot read measurement.";
         return;
     }
-    draftOnlineName = rows.name.empty( ) ? "Test " + row[1] : rows.name;
+    draftOnlineName = rows.name;
     uploadHardware = measuredHardware( row );
     uploadSummary = rows.count == 1 ? row[2] + "  " + (row[17] == "OK" ? row[18] + " " + row[19] : row[17]) :
                                      number( rows.count ) + " measurements";
-    afterRun = justFinished;
-    editingOnlineName = false;
+    editingOnlineName = true;
+    selectOnlineName = true;
+    filterMenu = -1;
+    namingSet = false;
     tab = TabResults;
     picker = SetPicker::Upload;
-    message = "Saved locally. Send this result?";
+    message = "Enter a name. Send publishes measurements and hardware details.";
 }
 
 // Encode arbitrary search text as one HTTP query parameter.

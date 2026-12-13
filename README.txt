@@ -7,26 +7,32 @@ from AmigaShell.
 
 New in 1.1.1
 ------------
-* SDL12-RTG r3 uses the Picasso96 screen's native 32-bit colour order.
-  On BGRA screens this saves a colour conversion when presenting frames.
-* AVS and MilkDrop render in the display's colour order. Their checksums
-  use logical RGB, so they can be compared across screen formats.
+* Interactive runs stay in RAM until you quit. In Results, choose Save
+  to write a named CSV in the Results drawer, or Send to publish a run
+  directly from RAM. Save anything you want to keep before quitting.
+  Previous CSV files are available under Local history and saved sets.
+* Run all - 42 screen modes repeats graphics tests across seven sizes,
+  three colour depths and two display modes. CPU, memory and audio
+  tests run once. Hover over the controls for help.
+* SDL12-RTG r3 avoids extra pixel conversions on Picasso96. The
+  rotozoomer can draw directly into 8-bit and 16-bit SDL surfaces.
+  AVS and MilkDrop keep RGB checksums comparable across screen formats.
 
-New in 1.1.0
-------------
-* Each interactive run saves its own CSV set in Results. Browse or search
-  local sets by name and hardware, then open or compare measurements.
-* Results > Online lets you search the public catalogue, download a set
-  and compare it with a local or online set. Send publishes a saved set
-  under a name you can edit. You choose whether to send each result.
-* SDL12-RTG r2 adds Workbench iconification. Click the minus button to
-  hide DruidFire and double-click its Workbench icon to restore the
-  window. Keep DruidFire.info beside the executable for its chip artwork.
+Introduced in 1.1.0
+-------------------
+* Browse, search and compare local and online results by name or
+  hardware. The original automatic CSV saves are now manual.
+* Minimise DruidFire with the minus button. Double-click its Workbench
+  icon to restore the window. Keep DruidFire.info beside the executable.
 
 Online results viewer
 ---------------------
-Browse published DruidFire benchmark results in a web browser:
+Browse published sets and compare them from any web browser at
 https://druidscave.alwaysdata.net/
+
+In Results, click Results website (WWW in small windows) to open the
+viewer through openurl.library and a configured browser. You can also
+type the address directly into a browser on another computer.
 
 Requirements and installation
 -----------------------------
@@ -43,13 +49,13 @@ bsdsocket.library V4 or later. System information, all benchmarks,
 saving CSVs and comparing local sets work offline. In WinUAE,
 bsdsocket.library emulation can provide the network interface.
 
-Run DruidFire --offline to disable Online and Send and skip the upload
-prompt. For the same behaviour when launching from the Workbench icon,
+Run DruidFire --offline to disable Online and Send. For the same
+behaviour when launching from the Workbench icon,
 rename server.txt and restart DruidFire. Restore the filename to enable
 online controls again. The included server.txt points to the public
 catalogue at druidscave.alwaysdata.net, port 80, /amiga/results.php.
 The client uses HTTP. Sending publishes the set name, measurements and
-recorded hardware information. Choose Not now to keep the result local.
+recorded hardware information. Use Save to keep a local copy.
 
 AmigaShell examples
 -------------------
@@ -80,6 +86,8 @@ For shared linking, pass -Shared -SdlRoot with the SDK directory from
 SDL12-RTG_lib.lha and install its SDL12RTG.library 1.4 in LIBS:.
 Copy server.txt next to the executable to enable the online controls.
 
+Development notes:
+https://druid-of-hacra.github.io/druidfire/
 Source for this release:
 https://github.com/DrUiD-of-HaCra/DruidFire68k/releases/tag/1.1.1
 SDL source, SDK and build instructions:

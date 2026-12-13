@@ -18,7 +18,9 @@ static CsvRows sessionRows;
 static bool sessionOnly = false;
 static std::string openedFile, referenceFile, saveName;
 static std::string draftOnlineName;
-static bool afterRun = false, openedOnline = false;
+static bool openedOnline = false;
+static std::vector<ResultSet> sessionRuns;
+static CsvRows legacyHistory;
 static bool editingOnlineName = false, selectOnlineName = false;
 static std::vector<std::string> setFiles;
 static std::vector<ComparisonRow> comparisons;
@@ -317,64 +319,43 @@ static std::string setPath( const std::string &file )
     return std::string( setDirectory ) + "/" + file;
 }
 
-// Save exactly the offsets produced by one run under its start time.
-static bool saveRun( size_t begin, const std::string &started )
+// Show only the current run while retaining previous runs in the local catalogue.
+static void viewRun( size_t begin, const std::string &started )
 {
-    CsvRows run;
+    ResultSet set;
+    set.name = "Run " + number( int( sessionRuns.size( ) ) + 1 ) + " (RAM)";
+    set.saved = started;
+    CsvRows &run = set.rows;
     run.path = sessionRows.path;
     run.session = true;
     run.saved = started;
     run.sessionOffsets.assign( sessionRows.sessionOffsets.begin( ) + begin, sessionRows.sessionOffsets.end( ) );
     run.count = run.sessionOffsets.size( );
-    if ( run.empty( ) || !ensure_results_directory( setDirectory ) )
-    {
-        return false;
-    }
-    std::string name = "Test " + started;
-    std::string base = started;
-    std::replace( base.begin( ), base.end( ), ':', '-' );
-    char tmp[32];
-    snprintf( tmp, sizeof( tmp ), "run-%08lx.tmp", (unsigned long)&sessionRows );
-    std::string temporary = setPath( tmp );
-    std::string file, path;
-    for ( unsigned n = 0; ; ++n )
-    {
-        std::string suffix = n ? "-" + number( n + 1 ) : "";
-        file = base + suffix + ".csv";
-        path = setPath( file );
-        CsvFile existing( path );
-        if ( existing.f )
-        {
-            continue;
-        }
-        FILE *f = fopen( temporary.c_str( ), "wb" );
-        if ( !f )
-        {
-            return false;
-        }
-        bool ok = write_upload_csv( f, run, name + suffix );
-        ok = fclose( f ) == 0 && ok;
-        if ( ok && publish_results_file( temporary.c_str( ), path.c_str( ) ) )
-        {
-            break;
-        }
-        remove( temporary.c_str( ) );
-        CsvFile otherWriter( path );
-        if ( !ok || !otherWriter.f )
-        {
-            return false;
-        }
-    }
-    if ( !loadSet( path.c_str( ), openedSet ) )
-    {
-        return false;
-    }
-    openedFile = file;
+    sessionRuns.push_back( std::move( set ) );
+    openedSet = sessionRuns.back( );
+    openedFile = openedSet.name;
     openedOnline = false;
+    sessionOnly = false;
     referenceFile.clear( );
     referenceSet = {};
+    namingSet = false;
+    editingLabel = false;
+    tab = TabResults;
     clearFilters( );
-    return true;
+}
+
+// Resolve the virtual catalogue entries for earlier runs, history and the current session.
+static const CsvRows &localRows( int index )
+{
+    if ( index <= -3 )
+    {
+        return sessionRuns[-3-index].rows;
+    }
+    if ( index == -2 )
+    {
+        return sessionPath[0] ? legacyHistory : history;
+    }
+    return sessionRows;
 }
 
 // Enumerate the available saved result sets.
@@ -481,12 +462,23 @@ static void chooseSet( int index )
         message = "Cannot load " + file + " (empty or invalid DruidFire CSV).";
         return;
     }
+    if ( index <= -3 )
+    {
+        incoming = sessionRuns[-3-index];
+        file = incoming.name;
+    }
+    else if ( index == -2 && sessionPath[0] )
+    {
+        file = "Local history";
+        incoming.name = file;
+        incoming.rows = legacyHistory;
+    }
     if ( compare )
     {
         if ( file.empty( ) )
         {
             incoming.name = index == -2 ? "Local history" : "This session";
-            incoming.rows = index == -2 ? history : sessionRows;
+            incoming.rows = localRows( index );
         }
         referenceFile = file.empty( ) ? incoming.name : file;
         referenceSet = std::move( incoming );

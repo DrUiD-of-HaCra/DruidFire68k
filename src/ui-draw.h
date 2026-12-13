@@ -2,9 +2,11 @@
 #include "small-font.h"
 struct Button {
     int x, y, w, h, id;
+    const char *help = nullptr;
 };
 static std::vector<Button> buttons;
 static int hoveredTest = -1;
+static const char *hoveredHelp = nullptr;
 static bool testReady[testCount];
 static Uint32 lastAvailabilityCheck = 0;
 
@@ -64,19 +66,22 @@ static void fitted( int x, int y, int width, const std::string &text, uint32_t c
     uiText( x, y, out.c_str( ), color );
 }
 
-enum class ButtonStyle { Normal, Run };
+enum class ButtonStyle { Normal, Run, Category, Result };
 
 // Draw and register an interface button.
 static void button( int x, int y, int w, int h, const char *name, int id, bool active = false,
-                     bool enabled = true, ButtonStyle style = ButtonStyle::Normal )
+                     bool enabled = true, ButtonStyle style = ButtonStyle::Normal, const char *help = nullptr )
 {
     active = active && enabled;
     bool accent = style == ButtonStyle::Run && enabled;
-    ui.rect( x, y, w, h, accent ? 0x93531b : active ? 0x284c83 : 0xbfc5cf );
-    ui.rect( x + 1, y + 1, w - 2, h - 2, accent ? 0xffb84d : active ? 0x3b6396 : 0xe9ecf0 );
+    bool green = style == ButtonStyle::Category && enabled;
+    bool blue = style == ButtonStyle::Result && enabled;
+    ui.rect( x, y, w, h, green ? 0x23744d : blue ? 0x38689b : accent ? 0x93531b : active ? 0x284c83 : 0xbfc5cf );
+    ui.rect( x + 1, y + 1, w - 2, h - 2, green ? 0x8ddbb0 : blue ? 0xc3defa :
+             accent ? 0xffb84d : active ? 0x3b6396 : 0xe9ecf0 );
     bool small = UILayout::usesSmallFont( ui.w );
     int pad = small || w < 32 ? 2 : 4;
-    if ( style == ButtonStyle::Run )
+    if ( style != ButtonStyle::Normal )
     {
         pad = std::max( pad, (w-int( strlen( name ) )*uiCharWidth( )) / 2 );
     }
@@ -84,7 +89,18 @@ static void button( int x, int y, int w, int h, const char *name, int id, bool a
              active    ? 0xffffff
              : enabled ? 0x263147
                        : 0x767d85 );
-    buttons.push_back( { x, y, w, h, enabled ? id : -1 } );
+    buttons.push_back( { x, y, w, h, enabled ? id : -1, help } );
+}
+
+// Pick the longest caption that fits with the button padding.
+static const char *captionFor( int width, const char *full, const char *medium, const char *shortest )
+{
+    int capacity = (width-(uiCharWidth( )==6 ? 4 : 8)) / uiCharWidth( );
+    if ( int( strlen( full ) ) <= capacity )
+    {
+        return full;
+    }
+    return int( strlen( medium ) ) <= capacity ? medium : shortest;
 }
 
 // Check whether the pointer is over the stop control.
@@ -227,17 +243,19 @@ static void drawScrollbar( const UILayout &l )
 }
 #include "results-draw.h"
 
-// Draw the resource requirements for the hovered workload.
-static void requirementsTooltip( const UILayout &l, int row, const std::string &text )
+// Position a wrapped tooltip below its control, moving it above only if necessary.
+static void drawTooltip( const UILayout &l, int top, int bottom, const std::string &text )
 {
-    int pitch = l.small ? 10 : 14, chars = std::max( 10, (l.listW-12) / uiCharWidth( ) );
+    int pitch = l.small ? 10 : 14, chars = std::max( 10, (ui.w-28) / uiCharWidth( ) );
     auto lines = wrappedLines( text, chars );
-    int height = 6 + pitch * lines.size( ), anchor = l.listY + row * l.rowH;
-    int y = anchor + l.rowH + height <= ui.h ? anchor + l.rowH : std::max( 0, anchor - height );
-    ui.rect( 8, y, l.listW, height, 0x354865 );
-    ui.rect( 9, y + 1, l.listW - 2, height - 2, 0xfff6d5 );
+    int height = 6 + pitch * lines.size( );
+    int y = bottom + height <= ui.h ? bottom : std::max( 0, top - height );
+    ui.rect( 8, y, ui.w - 16, height, 0x354865 );
+    ui.rect( 9, y + 1, ui.w - 18, height - 2, 0xfff6d5 );
     for ( size_t i = 0; i < lines.size( ); ++i )
-        fitted( 13, y + 3 + i * pitch, l.listW - 10, lines[i], 0x29354a );
+    {
+        fitted( 13, y + 3 + i * pitch, ui.w - 26, lines[i], 0x29354a );
+    }
 }
 
 // Draw the benchmark interface for the current state.
@@ -352,22 +370,42 @@ static void drawUI( )
                               : "Edit label",
                  207, editingLabel );
         y += l.controlStep;
-        button( l.cellX( 0, 2 ), y, l.cellW( 2 ), l.controlH, "Run selected", 205, false, testReady[selected], ButtonStyle::Run );
-        button( l.cellX( 1, 2 ), y, l.cellW( 2 ), l.controlH, "Run all", 206, false, true, ButtonStyle::Run );
+        int runW = l.cellW( 3 );
+        button( l.cellX( 0, 3 ), y, runW, l.controlH,
+                captionFor( runW, "Run selected - current mode", "Run selected", "Selected" ),
+                205, false, testReady[selected], ButtonStyle::Run,
+                "Run the selected test once. Graphics use the current screen mode." );
+        button( l.cellX( 1, 3 ), y, runW, l.controlH,
+                captionFor( runW, "Run all - current mode", "All - current mode", "All - current" ),
+                206, false, true, ButtonStyle::Run,
+                "Run all tests once using the current resolution, colour depth and window or full screen." );
+        button( l.cellX( 2, 3 ), y, runW, l.controlH,
+                captionFor( runW, "Run all - 42 screen modes", "Run all - 42 modes", "All - 42 modes" ),
+                215, false, true, ButtonStyle::Run,
+                "Run CPU, RAM and audio once. Run all graphics tests in 42 modes (7 sizes, 3 depths, window and full screen). ESC stops the series." );
         y += l.controlStep;
-        const char *groups[] = { "CPU", "RAM", "Audio", "2D", "3D", "Demo", "Modes", "Visualizers" };
-        const char *tiny[] = { "CPU", "RAM", "Aud", "2D", "3D", "Demo", "Mode", "FX" };
-        const int ids[] = { 210, 211, 212, 213, 214, 218, 215, 219 };
-        const int types[] = { 0, 1, 2, 3, 4, 6, 5, 7 };
-        for ( int g = 0; g < 8; ++g )
+        const char *groups[] = { "CPU", "RAM", "Audio", "2D", "3D", "Demo", "Visualizers" };
+        const char *hints[] = {
+            "Run all CPU tests, including Dhrystone, Whetstone and integer arithmetic.",
+            "Run all RAM tests to measure memory latency and copy speed.",
+            "Run all audio tests for stereo mixing and AHI playback.",
+            "Run all 2D drawing, copying and sprite tests in the current screen mode.",
+            "Run all software 3D rendering tests in the current screen mode.",
+            "Run all demoscene effects in the current screen mode.",
+            "Run all music visualizers with synthetic audio in the current screen mode."
+        };
+        const int ids[] = { 210, 211, 212, 213, 214, 218, 219 };
+        const int types[] = { 0, 1, 2, 3, 4, 6, 7 };
+        for ( int g = 0; g < 7; ++g )
         {
-            bool enabled = ids[g] == 215;
+            bool enabled = false;
             for ( int i = 0; !enabled && i < testCount; ++i )
+            {
                 enabled = chosenTest( types[g], i ) && testReady[i];
-            const char *caption = ui.w < 480 ? tiny[g] : groups[g];
-            if ( g == 7 && ui.w >= 480 && l.cellW( 8 ) < 11 * uiCharWidth( ) + 8 )
-                caption = "Vis FX";
-            button( l.cellX( g, 8 ), y, l.cellW( 8 ), l.controlH, caption, ids[g], false, enabled );
+            }
+            const char *caption = g == 6 ? captionFor( l.cellW( 7 ), groups[g], "Vis FX", "FX" ) : groups[g];
+            button( l.cellX( g, 7 ), y, l.cellW( 7 ), l.controlH, caption, ids[g], false, enabled,
+                    ButtonStyle::Category, hints[g] );
         }
         ui.rect( 8, l.tableY, l.listW, l.tableH, 0xd7dfeb );
         bool category = ui.w >= 760, unit = ui.w >= 600;
@@ -451,19 +489,46 @@ static void drawUI( )
     }
     ui.rect( 0, l.footerY, ui.w, ui.h - l.footerY, 0xdfe5ee );
     std::string status = editingLabel ? "Label: " + label : message;
-    int columns = (ui.w-16) / uiCharWidth( );
-    if ( l.small && (int)status.size( ) > columns )
+    int statusWidth = ui.w - 16;
+    if ( tab == TabResults )
+    {
+        const char *link = ui.w >= 600 ? "Results website" : "WWW";
+        int linkWidth = int( strlen( link ) ) * uiCharWidth( );
+        int x = ui.w - 8 - linkWidth;
+        uiText( x, l.footerY + 6, link, 0x184d91 );
+        ui.rect( x, l.footerY + (l.small ? 15 : 18), linkWidth, 1, 0x184d91 );
+        buttons.push_back( { x - 4, l.footerY, linkWidth + 8, ui.h - l.footerY, 253,
+                             "Open " RESULT_VIEWER_URL " in your browser." } );
+        statusWidth -= linkWidth + 12;
+    }
+    int columns = statusWidth / uiCharWidth( );
+    if ( (l.small||tab==TabResults) && int( status.size( ) ) > columns )
     {
         auto split = status.rfind( ' ', columns );
         if ( split == std::string::npos || split == 0 )
             split = columns;
-        fitted( 8, l.footerY + 2, ui.w - 16, status.substr( 0, split ), 0x273d5b );
-        fitted( 8, l.footerY + 11, ui.w - 16, status.substr( split + (status[split]==' ') ), 0x273d5b );
+        uiText( 8, l.footerY + 2, status.substr( 0, split ).c_str( ), 0x273d5b, true );
+        uiText( 8, l.footerY + 11, status.substr( split + (status[split]==' '), statusWidth / 6 ).c_str( ),
+                0x273d5b, true );
     }
     else
-        fitted( 8, l.footerY + 6, ui.w - 16, status, 0x273d5b );
+        fitted( 8, l.footerY + 6, statusWidth, status, 0x273d5b );
     if ( !hint.empty( ) )
-        requirementsTooltip( l, rowForTest( hoveredTest ) - scroll, hint );
+    {
+        int top = l.listY + (rowForTest( hoveredTest )-scroll) * l.rowH;
+        drawTooltip( l, top, top + l.rowH, hint );
+    }
+    else if ( hoveredHelp && runningTest < 0 )
+    {
+        for ( const auto &b : buttons )
+        {
+            if ( b.help == hoveredHelp )
+            {
+                drawTooltip( l, b.y, b.y + b.h, b.help );
+                break;
+            }
+        }
+    }
     if ( runningTest >= 0 && !graphicsTest( runningTest ) )
     {
         int pw = std::min( l.small ? 250 : 580, ui.w - 24 ), ph = std::min( l.small ? 88 : 186, ui.h - 40 ),

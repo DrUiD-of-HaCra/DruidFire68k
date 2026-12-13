@@ -392,6 +392,20 @@ class Effects {
         drawPose( effect, { frame, 0 }, count );
     }
 
+    // Render one rotozoomer frame directly into the packed display surface.
+    void drawPackedRoto( float elapsed, void *pixels, int pitch, int bytes )
+    {
+        const Pose pose = Pose::atSeconds( elapsed );
+        if ( bytes == 1 )
+        {
+            images.drawPackedRoto( pose, static_cast<uint8_t *>( pixels ), pitch );
+        }
+        else
+        {
+            images.drawPackedRoto( pose, static_cast<uint16_t *>( pixels ), pitch / 2 );
+        }
+    }
+
     // Draw the effect at the supplied animation time.
     void drawTimed( Effect effect, float elapsed, int count = pointsPerTorus )
     {

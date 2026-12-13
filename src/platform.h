@@ -30,6 +30,10 @@ typedef struct {
 int ensure_results_directory( const char *path );
 
 #define RESULT_UPLOAD_PATH "/results.php"
+#define RESULT_VIEWER_URL "https://druidscave.alwaysdata.net/"
+
+// Open the public results viewer in the configured Amiga browser.
+int open_results_viewer( void );
 
 // Post a saved result file and return an error message on failure.
 const char *upload_result_file( FILE *file, const char *host, const char *port_text, const char *path );
