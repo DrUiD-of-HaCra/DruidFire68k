@@ -800,7 +800,7 @@ static void callback( void *, Uint8 *stream, int len )
 // Measure the selected visualizer workload.
 static void runVisualizer( int id, Result &r )
 {
-    vis::Scene scene( r.rw, r.rh, vis::Effect( id - firstVisual ) );
+    vis::Scene scene( r.rw, r.rh, vis::Effect( id - firstVisual ), consoleOnly ? nullptr : display->format );
     if ( !scene.prepare( ) )
     {
         r.status = "SKIPPED";
@@ -867,12 +867,7 @@ static void runVisualizer( int id, Result &r )
     r.value = r.seconds > 0 ? r.iterations / r.seconds : 0;
     r.render = 1000 * raster / r.iterations;
     r.present = 1000 * upload / r.iterations;
-    unsigned hash = 2166136261u;
-    const auto *pixels = static_cast<const Uint8 *>( scene.pixels( ) );
-    int byteCount = r.rw * r.rh * (scene.effect == vis::Geiss ? 1 : 4);
-    for ( int i = 0; i < byteCount; i++ )
-        hash = (hash^pixels[i]) * 16777619u;
-    r.checksum = hash;
+    r.checksum = scene.checksum( );
     r.detail = tests[id].description;
     if ( cancel )
         r.status = "CANCELLED";
@@ -1072,7 +1067,7 @@ static Result executeTest( int i, bool keepDisplay )
                 r.detail += "; offscreen CPU raster";
             else
                 r.detail += surface.active( ) ? "; CPU raster directly on SDL software surface + RTG"
-                                              : "; CPU raster in target pixel format + surface copy + CGX";
+                                              : "; CPU raster in target pixel format + surface copy + RTG";
             if ( !consoleOnly )
                 r.detail += "; fps includes polling; render/present separate";
             if ( isDemo && demo::dotTest( effect ) )

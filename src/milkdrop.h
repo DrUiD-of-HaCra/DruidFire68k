@@ -92,7 +92,7 @@ inline void line( Color *dst, int w, int x, int y, int endX, int endY, Color col
 }
 
 // Draw the audio waveform over the visualization.
-inline void drawWave( Color *dst, int w, int h, const int8_t *wave, int frame, bool rings )
+inline void drawWave( Color *dst, int w, int h, const int8_t *wave, int frame, bool rings, bool blueFirst = false )
 {
     int size = std::min( w, h ), cx = w / 2 + sine( frame ) * w / 4096,
         cy = h / 2 + sine( frame + 64 ) * h / 4096;
@@ -121,7 +121,10 @@ inline void drawWave( Color *dst, int w, int h, const int8_t *wave, int frame, b
             {
                 return std::clamp( 50 + sine( phase ), 0, 255 );
             };
-            Color color = ab::rgb( channel( hue ), channel( hue + 85 ), channel( hue + 170 ) );
+            int red = channel( hue );
+            int blue = channel( hue + 170 );
+            Color color = blueFirst ? ab::rgb( blue, channel( hue + 85 ), red )
+                                    : ab::rgb( red, channel( hue + 85 ), blue );
             if ( i )
                 line( dst, w, lastX, lastY, x, y, color );
             lastX = x;

@@ -67,11 +67,54 @@ struct Scene {
     ab::RenderArray<Uint16> sampleY; // Texture row and five-bit interpolation weight.
     Pixel palette[256];
     Uint8 solar[256];
+    bool blueFirst = false;
+    unsigned paddingShift = 0;
+    Pixel redMask = 0xff0000, greenMask = 0xff00, blueMask = 0xff;
 
     // Configure the visualizer for the requested size and effect.
-    Scene( int width, int height, Effect fx )
+    Scene( int width, int height, Effect fx, const SDL_PixelFormat *output = nullptr )
         : w( width ), h( height ), effect( fx ), layout( w, h, fx )
     {
+        if ( fx == Geiss || !output || output->BytesPerPixel != 4 )
+        {
+            return;
+        }
+        unsigned pad = output->Gmask == 0xff0000 ? 8 : 0;
+        Pixel high = 0xff0000u << pad;
+        Pixel low = 0xffu << pad;
+        if ( output->Gmask == (0xff00u<<pad) &&
+             ((output->Rmask==high&&output->Bmask==low)||(output->Rmask==low&&output->Bmask==high)) )
+        {
+            blueFirst = output->Bmask == high;
+            paddingShift = pad;
+            redMask = output->Rmask;
+            greenMask = output->Gmask;
+            blueMask = output->Bmask;
+        }
+    }
+
+    // Hash logical RGB in the same byte order on all display layouts.
+    unsigned checksum( ) const
+    {
+        unsigned hash = 2166136261u;
+        const auto *indices = static_cast<const Uint8 *>( pixels( ) );
+        const auto *colors = static_cast<const Pixel *>( pixels( ) );
+        for ( int i = 0; i < w * h; ++i )
+        {
+            if ( effect == Geiss )
+            {
+                hash = (hash^indices[i]) * 16777619u;
+            }
+            else
+            {
+                Pixel color = colors[i] >> paddingShift;
+                hash *= 16777619u;
+                hash = (hash^Uint8( color >> (blueFirst ? 0 : 16) )) * 16777619u;
+                hash = (hash^Uint8( color >> 8 )) * 16777619u;
+                hash = (hash^Uint8( color >> (blueFirst ? 16 : 0) )) * 16777619u;
+            }
+        }
+        return hash;
     }
 
     // Allocate the working buffers for the visualizer.
@@ -213,16 +256,16 @@ struct Scene {
     // Blur the visualization buffer.
     void blur( const Sint8 *wave )
     {
-        scope( previous, Pixel( 0xffcc66 ), wave );
+        scope( previous, Pixel( blueFirst ? 0x66ccff : 0xffcc66 ) << paddingShift, wave );
         // AVS normal blur with rounding disabled. Hold a black one-pixel border.
         const int right = w - 1, bottom = h - 1;
         for ( int y = 1; y < bottom; ++y )
             for ( int x = 1; x < right; ++x )
             {
                 const Pixel *p = &previous[y * w + x];
-                rgb[y * w + x] = ((p[0]>>1)&0x7f7f7f) + ((p[-1]>>3)&0x1f1f1f) +
-                                 ((p[1]>>3)&0x1f1f1f) + ((p[-w]>>3)&0x1f1f1f) +
-                                 ((p[w]>>3)&0x1f1f1f);
+                rgb[y * w + x] = ((p[0]>>1)&0x7f7f7f7f) + ((p[-1]>>3)&0x1f1f1f1f) +
+                                 ((p[1]>>3)&0x1f1f1f1f) + ((p[-w]>>3)&0x1f1f1f1f) +
+                                 ((p[w]>>3)&0x1f1f1f1f);
             }
         for ( int y = 0; y < h; ++y )
             rgb[y * w] = rgb[y * w + w - 1] = 0;
@@ -236,7 +279,7 @@ struct Scene {
         for ( int i = 0; i < 512; i += 8 )
             level += abs( wave[i] );
         milk::warp( previous.get( ), texture.get( ), fw, fh, frame, level / 64, fx == Milk1 );
-        milk::drawWave( texture.get( ), fw, fh, wave, frame, fx == Milk1 );
+        milk::drawWave( texture.get( ), fw, fh, wave, frame, fx == Milk1, blueFirst );
         // The old feedback plane is now free for the display-only composite.
         for ( int y = 0; y < fh; ++y )
         {
@@ -266,7 +309,7 @@ struct Scene {
             for ( int x = 0; x < w; ++x )
             {
                 int u = sampleX[x], col = u >> 8;
-                rgb[y * w + x] = milk::mix( scanline[col], scanline[col + 1], (u>>3) & 31 );
+                rgb[y * w + x] = milk::mix( scanline[col], scanline[col + 1], (u>>3) & 31 ) << paddingShift;
             }
         }
         previous.swap( texture );
@@ -310,8 +353,8 @@ inline SDL_Surface *sourceSurface( Scene &scene )
     Effect fx = scene.effect;
     int w = scene.w, h = scene.h;
     SDL_Surface *src = SDL_CreateRGBSurfaceFrom( scene.pixels( ), w, h, fx == Geiss ? 8 : 32,
-                                                  w * (fx == Geiss ? 1 : 4), fx == Geiss ? 0 : 0xff0000,
-                                                  fx == Geiss ? 0 : 0xff00, fx == Geiss ? 0 : 0xff, 0 );
+                                                  w * (fx == Geiss ? 1 : 4), fx == Geiss ? 0 : scene.redMask,
+                                                  fx == Geiss ? 0 : scene.greenMask, fx == Geiss ? 0 : scene.blueMask, 0 );
     if ( !src )
         return nullptr;
     if ( fx == Geiss )

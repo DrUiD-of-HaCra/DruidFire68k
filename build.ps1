@@ -60,11 +60,11 @@ try
     $whet = Get-InputFile 'whets.c' 'https://www.roylongbottom.org.uk/whets.c' '8a460024b3a77ba78606e8b95d967520727da450d64b8cf0232ce30528228007' $env:DRUIDFIRE_BENCHMARK_INPUTS
     if ( $Shared -and !$SdlRoot )
     {
-        throw 'Pass -SdlRoot with the SDK directory from the shared SDL12-RTG r2 archive.'
+        throw 'Pass -SdlRoot with the SDK directory from the shared SDL12-RTG r3 archive.'
     }
     if ( !$SdlRoot )
     {
-        $zip = Get-InputFile 'SDL12-RTG-1.2.14-r2.zip' 'https://github.com/DrUiD-of-HaCra/SDL12-RTG/releases/download/1.2.14-r2/SDL12-RTG.zip' '62d105a945db2fc2b5b9810a45e559d090a758b2a0cf65b2be8d63d47f6f4bd5'
+        $zip = Get-InputFile 'SDL12-RTG-1.2.14-r3.zip' 'https://github.com/DrUiD-of-HaCra/SDL12-RTG/releases/download/1.2.14-r3/SDL12-RTG.zip' '8f3198b8e168d99a51bdb46dc19332afcfb5e4c28679947a9fce20887cbb40e0'
         Invoke-BuildTool 'tar.exe' @( '-xf', $zip, '-C', $inputDir, 'SDL12-RTG/include', 'SDL12-RTG/lib/libSDL.a' )
         $SdlRoot = Join-Path $inputDir 'SDL12-RTG'
     }

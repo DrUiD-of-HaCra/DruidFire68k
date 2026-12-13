@@ -1,12 +1,19 @@
-DruidFire 1.1.0 - Amiga 68k Benchmark Suite
+DruidFire 1.1.1 - Amiga 68k Benchmark Suite
 ===========================================
 
 DruidFire shows system information and runs 52 CPU, memory, audio, 2D,
 3D and demo benchmarks. Start DruidFire from Workbench or DruidFireCLI
 from AmigaShell.
 
-Changes since 1.0
------------------
+New in 1.1.1
+------------
+* SDL12-RTG r3 uses the Picasso96 screen's native 32-bit colour order.
+  On BGRA screens this saves a colour conversion when presenting frames.
+* AVS and MilkDrop render in the display's colour order. Their checksums
+  use logical RGB, so they can be compared across screen formats.
+
+New in 1.1.0
+------------
 * Each interactive run saves its own CSV set in Results. Browse or search
   local sets by name and hardware, then open or compare measurements.
 * Results > Online lets you search the public catalogue, download a set
@@ -66,17 +73,17 @@ with the Amiga SDK and nix20. From the source directory run:
 
 The script builds build/DruidFire and build/DruidFireCLI. The default
 target is 68020 + FPU. The first build fetches and verifies SDL12-RTG
-1.2.14-r2 and the original Dhrystone and Whetstone inputs. For an
+1.2.14-r3 and the original Dhrystone and Whetstone inputs. For an
 offline build, pass -SdlRoot with the extracted static SDK and set
 DRUIDFIRE_BENCHMARK_INPUTS to a folder containing dhry-c and whets.c.
 For shared linking, pass -Shared -SdlRoot with the SDK directory from
-SDL12-RTG_lib.lha and install its SDL12RTG.library 1.3 in LIBS:.
+SDL12-RTG_lib.lha and install its SDL12RTG.library 1.4 in LIBS:.
 Copy server.txt next to the executable to enable the online controls.
 
 Source for this release:
-https://github.com/DrUiD-of-HaCra/DruidFire68k/releases/tag/1.1.0
+https://github.com/DrUiD-of-HaCra/DruidFire68k/releases/tag/1.1.1
 SDL source, SDK and build instructions:
-https://github.com/DrUiD-of-HaCra/SDL12-RTG/releases/tag/1.2.14-r2
+https://github.com/DrUiD-of-HaCra/SDL12-RTG/releases/tag/1.2.14-r3
 
 Copyright (C) 2026 Daniel 'DrUiD' Betke. DruidFire is GPL-3.0-or-later.
 See LICENSE, Licenses/ and THIRD-PARTY.txt.
