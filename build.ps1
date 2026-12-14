@@ -57,7 +57,7 @@ try
     $inputDir = (New-Item -ItemType Directory -Force build/inputs).FullName
     $lock = [IO.File]::Open( "$PSScriptRoot/build/build.lock", 'OpenOrCreate', 'Write', 'None' )
     $dhry = Get-InputFile 'dhry-c' 'https://www.netlib.org/benchmark/dhry-c' '038a7e9169787125c3451a6c941f3aca5db2d2f3863871afcdce154ef17f4e3e' $env:DRUIDFIRE_BENCHMARK_INPUTS
-    $whet = Get-InputFile 'whets.c' 'https://www.roylongbottom.org.uk/whets.c' '8a460024b3a77ba78606e8b95d967520727da450d64b8cf0232ce30528228007' $env:DRUIDFIRE_BENCHMARK_INPUTS
+    $whet = Get-InputFile 'whets.c' 'http://www.roylongbottom.org.uk/whets.c' '8a460024b3a77ba78606e8b95d967520727da450d64b8cf0232ce30528228007' $env:DRUIDFIRE_BENCHMARK_INPUTS
     if ( $Shared -and !$SdlRoot )
     {
         throw 'Pass -SdlRoot with the SDK directory from the shared SDL12-RTG r3 archive.'

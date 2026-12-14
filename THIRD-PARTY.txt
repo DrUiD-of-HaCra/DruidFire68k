@@ -12,7 +12,7 @@ Both precision variants use Roy Longbottom's 1996 C/C++ implementation
 of Harold Curnow's benchmark, based on Brian Wichmann's original concept.
 DruidFire uses the eight workload sections
 with its own timer and builds both single and double precision versions.
-Author's source: https://www.roylongbottom.org.uk/whets.c
+Author's source: http://www.roylongbottom.org.uk/whets.c
 Author's benchmark index: https://roylongbottom.github.io/royRepository/
 
 Simple DirectMedia Layer (SDL) 1.2.14
