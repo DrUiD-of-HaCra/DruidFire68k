@@ -157,8 +157,9 @@ static void drawResults( const UILayout &l )
         int navW = std::min( l.cellW( 4 ), l.small ? 56 : 112 );
         int x = 8 + 2 * (navW+4);
         int actionW = openedOnline ? ui.w - x - 8 : (ui.w-x-12) / 2;
-        button( 8, l.contentY, navW, loadH, "Back", openedOnline ? 241 : 221 );
-        button( 12 + navW, l.contentY, navW, loadH, compare ? (compact ? "End A/B" : "End compare") : "Compare", compare ? 252 : 222 );
+        button( 8, l.contentY, navW, loadH, "Back", openedOnline ? 241 : 221, false, true, ButtonStyle::Secondary );
+        button( 12 + navW, l.contentY, navW, loadH, compare ? (compact ? "End A/B" : "End compare") : "Compare",
+                compare ? 252 : 222, false, true, ButtonStyle::Secondary );
         button( x, l.contentY, actionW, loadH, captionFor( actionW, "Save results on disk", "Save to disk", "Save" ),
                 223, false, !primaryRows( ).empty( ), ButtonStyle::Result,
                 "Name and save this set as a CSV file in the Results drawer." );

@@ -66,7 +66,7 @@ static void fitted( int x, int y, int width, const std::string &text, uint32_t c
     uiText( x, y, out.c_str( ), color );
 }
 
-enum class ButtonStyle { Normal, Run, Category, Result };
+enum class ButtonStyle { Normal, Run, Secondary, Result };
 
 // Draw and register an interface button.
 static void button( int x, int y, int w, int h, const char *name, int id, bool active = false,
@@ -74,7 +74,7 @@ static void button( int x, int y, int w, int h, const char *name, int id, bool a
 {
     active = active && enabled;
     bool accent = style == ButtonStyle::Run && enabled;
-    bool green = style == ButtonStyle::Category && enabled;
+    bool green = style == ButtonStyle::Secondary && enabled;
     bool blue = style == ButtonStyle::Result && enabled;
     ui.rect( x, y, w, h, green ? 0x23744d : blue ? 0x38689b : accent ? 0x93531b : active ? 0x284c83 : 0xbfc5cf );
     ui.rect( x + 1, y + 1, w - 2, h - 2, green ? 0x8ddbb0 : blue ? 0xc3defa :
@@ -389,7 +389,7 @@ static void drawUI( )
             }
             const char *caption = g == 6 ? captionFor( l.cellW( 7 ), groups[g], "Vis FX", "FX" ) : groups[g];
             button( l.cellX( g, 7 ), y, l.cellW( 7 ), l.controlH, caption, ids[g], false, enabled,
-                    ButtonStyle::Category, hints[g] );
+                    ButtonStyle::Secondary, hints[g] );
         }
         ui.rect( 8, l.tableY, l.listW, l.tableH, 0xd7dfeb );
         bool category = ui.w >= 760, unit = ui.w >= 600;
