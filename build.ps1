@@ -60,12 +60,12 @@ try
     $whet = Get-InputFile 'whets.c' 'http://www.roylongbottom.org.uk/whets.c' '8a460024b3a77ba78606e8b95d967520727da450d64b8cf0232ce30528228007' $env:DRUIDFIRE_BENCHMARK_INPUTS
     if ( $Shared -and !$SdlRoot )
     {
-        throw 'Pass -SdlRoot with the SDK directory from the shared SDL12-RTG r3 archive.'
+        throw 'Pass -SdlRoot with the SDK directory from the shared SDL12-RTG r12 archive.'
     }
     if ( !$SdlRoot )
     {
-        $zip = Get-InputFile 'SDL12-RTG-1.2.14-r3.zip' 'https://github.com/DrUiD-of-HaCra/SDL12-RTG/releases/download/1.2.14-r3/SDL12-RTG.zip' '499d272a7d4e3fc9b5c87b8084c9515b6ab6dd81dacadff25d514c39eb479e1d'
-        Invoke-BuildTool 'tar.exe' @( '-xf', $zip, '-C', $inputDir, 'SDL12-RTG/include', 'SDL12-RTG/lib/libSDL.a' )
+        $zip = Get-InputFile 'SDL12-RTG-1.2.15-r12.zip' 'https://github.com/DrUiD-of-HaCra/SDL12-RTG/releases/download/1.2.15-r12/SDL12-RTG.zip' '1e1bc535b39e7ed7d275889021a665b1d0ed727116543c999df1bb336246433f'
+        Invoke-BuildTool 'tar.exe' @( '-xf', $zip, '-C', $inputDir, 'SDL12-RTG/include', 'SDL12-RTG/lib/libSDL.a', 'SDL12-RTG/lib/libGL.a' )
         $SdlRoot = Join-Path $inputDir 'SDL12-RTG'
     }
     # Read the Netlib shell archive as text. Only extract its three C inputs.
@@ -126,7 +126,7 @@ try
             $cpp += '-DDRUIDFIRE_CLI'
         }
         Invoke-BuildTool "$bin/m68k-amigaos-g++.exe" ($cpp + @( '-c', 'src/main.cpp', '-o', "build/$program.o" ))
-        Invoke-BuildTool "$bin/m68k-amigaos-g++.exe" ($flags + @("build/$program.o") + $objects + @( $library, "-L$dev/sdk/lib", '-lm', '-Wl,--gc-sections', '-s', '-o', "build/$program.new" ))
+        Invoke-BuildTool "$bin/m68k-amigaos-g++.exe" ($flags + @("build/$program.o") + $objects + @( "$SdlRoot/lib/libGL.a", $library, "-L$dev/sdk/lib", '-lm', '-Wl,--gc-sections', '-s', '-o', "build/$program.new" ))
     }
     foreach ( $program in 'DruidFire', 'DruidFireCLI' )
     {

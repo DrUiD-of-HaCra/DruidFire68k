@@ -7,7 +7,8 @@ struct CliCategory {
 };
 static constexpr CliCategory cliCategories[] = { { "cpu", 0 },         { "memory", 1 },   { "audio", 2 },
                                                  { "2d", 3 },          { "3d", 4 },       { "demo", 6 },
-                                                 { "visualizers", 7 }, { "graphics", 5 }, { "all", -1 } };
+                                                 { "visualizers", 7 }, { "graphics", 5 }, { "all", -1 },
+                                                 { "opengl", 8 },      { "gl", 8 } };
 
 // Print the available benchmark options.
 static void cliHelp( )
@@ -17,12 +18,15 @@ static void cliHelp( )
            "  DruidFireCLI --send FILE HOST PORT [/path/results.php]\n"
            "  DruidFireCLI --test ID | \"Test name\" [--resolution WIDTHxHEIGHT]\n"
            "  DruidFireCLI --category NAME [--resolution WIDTHxHEIGHT]\n"
-           "Categories: cpu, memory, audio, 2d, 3d, demo, visualizers, graphics, all\n"
+           "Categories: cpu, memory, audio, 2d, 3d, demo, visualizers, graphics, all, opengl\n"
            "Examples:\n"
            "  DruidFireCLI --test \"Dhrystone 2.1\"\n"
            "  DruidFireCLI --category 3d --resolution 320x240 >RAM:3d.csv\n"
+           "  DruidFireCLI --category opengl --resolution 320x200 >RAM:gl.csv\n"
+           "  DruidFireCLI --test 62 --resolution 640x480 >RAM:canyon.csv\n"
            "Runs write CSV to standard output. Ctrl-C stops a run.\n"
-           "Graphics render offscreen (default 640x480). FPS excludes RTG presentation." );
+           "Software graphics run offscreen (default 640x480). All and graphics exclude OpenGL.\n"
+           "OpenGL uses the Workbench depth in a MiniGL window and includes presentation." );
     fputs( "Resolutions:", stdout );
     for ( const auto &size : sizes )
         printf( " %dx%d", size[0], size[1] );
@@ -170,6 +174,11 @@ int main( int argc, char **argv )
     {
         fprintf( stderr, "Timer: %s\n", SDL_GetError( ) );
         return 20;
+    }
+    if ( glTest( selection.front( ) ) && SDL_InitSubSystem( SDL_INIT_VIDEO ) == 0 )
+    {
+        desktopDepth = SDL_GetVideoInfo( )->vfmt->BitsPerPixel;
+        depthIndex = desktopDepth == 16 ? 1 : 2;
     }
     hardware_read( &hw );
     label = "DruidFireCLI";

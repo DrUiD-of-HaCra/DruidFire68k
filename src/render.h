@@ -124,6 +124,15 @@ union DepthPixel {
     int32_t i;
 };
 static_assert( sizeof( DepthPixel ) == 4, "32-bit depth storage required" );
+inline constexpr V3 tetraVertices[] = { { 1, 1, 1 }, { -1, -1, 1 }, { -1, 1, -1 }, { 1, -1, -1 } };
+inline constexpr int tetraFaces[][3] = { { 0, 1, 2 }, { 0, 3, 1 }, { 0, 2, 3 }, { 1, 3, 2 } };
+
+// Return the ARGB checker texel shared by the software and MiniGL scenes.
+inline uint32_t boingTexel( int x, int y )
+{
+    return ((x/64+y/64)&1) ? 0xDCED343B : 0x60F5F1E8;
+}
+
 struct Canvas {
     int w = 0, h = 0;
     uint32_t *p = 0;
@@ -148,7 +157,7 @@ struct Canvas {
             return false;
         for ( int y = 0; y < 256; y++ )
             for ( int x = 0; x < 256; x++ )
-                texture[y * 256 + x] = ((x/64+y/64)&1) ? 0xDCED343B : 0x60F5F1E8;
+                texture[y * 256 + x] = boingTexel( x, y );
         return true;
     }
 
@@ -658,10 +667,11 @@ inline int collect_mesh( Canvas &c, int kind, float angle, V3 offset, float size
     };
     if ( kind == 0 )
     {
-        V3 a[4] = { { 1, 1, 1 }, { -1, -1, 1 }, { -1, 1, -1 }, { 1, -1, -1 } };
-        int ids[4][3] = { { 0, 1, 2 }, { 0, 3, 1 }, { 0, 2, 3 }, { 1, 3, 2 } };
         for ( int i = 0; i < 4; i++ )
-            add( a[ids[i][0]], a[ids[i][1]], a[ids[i][2]], i );
+        {
+            const int *face = tetraFaces[i];
+            add( tetraVertices[face[0]], tetraVertices[face[1]], tetraVertices[face[2]], i );
+        }
     }
     if ( kind == 1 )
     {

@@ -1,4 +1,4 @@
-DruidFire 1.1.1 - third-party software and credits
+DruidFire 1.2.0 - third-party software and credits
 ================================================
 
 Dhrystone 2.1
@@ -15,7 +15,7 @@ with its own timer and builds both single and double precision versions.
 Author's source: http://www.roylongbottom.org.uk/whets.c
 Author's benchmark index: https://roylongbottom.github.io/royRepository/
 
-Simple DirectMedia Layer (SDL) 1.2.14
+Simple DirectMedia Layer (SDL) 1.2.15
 Copyright (C) 1997-2006 Sam Lantinga and other SDL contributors.
 Both executables are statically linked with SDL12-RTG, a modified
 version of the AmigaPorts classic Amiga port. SDL is licensed under
@@ -24,7 +24,10 @@ This release uses the LGPL version 3 option for SDL. See
 Licenses/LGPL-3.0.txt and Licenses/GPL-3.0.txt.
 Upstream port: https://github.com/AmigaPorts/libSDL12
 SDL source, SDK and build instructions:
-https://github.com/DrUiD-of-HaCra/SDL12-RTG/releases/tag/1.2.14-r3
+https://github.com/DrUiD-of-HaCra/SDL12-RTG/releases/tag/1.2.15-r12
+
+The SDL12-RTG SDK supplies the libGL client used to call MiniGL.
+MiniGL, Warp3D, Wazp3D and QuarkTex NG are installed separately.
 
 GCC runtime
 The build uses GCC and the GNU C++ library. The GNU GPL version 3 and

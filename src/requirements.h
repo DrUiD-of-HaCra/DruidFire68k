@@ -49,6 +49,24 @@ static MemoryBudget workloadBudget( int id, int w, int h )
         b.add( 4096 );
     if ( !graphicsTest( id ) )
         return b;
+    if ( glTest( id ) )
+    {
+        if ( id == glBoing )
+            b.add( 256 * 256 * 4 );
+        if ( id == glCanyon )
+        {
+            b.add( sizeof( glbench::Canyon ) );
+            b.add( glbench::Canyon::texels * sizeof( Uint32 ) );
+        }
+        else if ( id >= glImmediate )
+        {
+            b.add( sizeof( glbench::Torus ) );
+            b.add( id == glStream ? 2 * 64 * 64 * 4 : 64 * 64 * 4 );
+        }
+        if ( id == glOverlay )
+            b.add( w * h * 4 );
+        return b;
+    }
     if ( id >= firstVisual )
     {
         vis::Layout( w, h, vis::Effect( id - firstVisual ) ).budget( b );
@@ -150,7 +168,7 @@ struct SetupResources {
         block = chunks[0];
         if ( consoleOnly )
             return;
-        alreadyOpen = display && !(display->flags&SDL_RESIZABLE) && display->w == w && display->h == h &&
+        alreadyOpen = display && !(display->flags&(SDL_RESIZABLE|SDL_OPENGL)) && display->w == w && display->h == h &&
                       display->format->BitsPerPixel == bits &&
                       bool( display->flags & SDL_FULLSCREEN ) == fullscreen;
         native = SDL_VideoModeOK( w, h, bits, SDL_SWSURFACE | (fullscreen ? SDL_FULLSCREEN : 0) );
@@ -183,7 +201,7 @@ static int rejectionKey( int test )
 {
     if ( test == 14 )
         return 0;
-    return test < 0 ? selectedMode( ) % 42 : selectedMode( );
+    return test < 0 || glTest( test ) ? selectedMode( ) % screenModes : selectedMode( );
 }
 
 // Cache a failed setup and its reason.
@@ -213,12 +231,17 @@ static std::string unavailable( int id, const SetupResources &s )
 {
     if ( id == 14 && !strcmp( hw.audio, "AHI unavailable" ) )
         return "AHI device unavailable";
+    if ( glTest( id ) && s.bits == 8 )
+        return "OpenGL needs 16 or 32 bits";
+    if ( glTest( id ) && !fullscreen && desktopDepth && s.bits != desktopDepth )
+        return "OpenGL window needs Workbench depth (" + number( desktopDepth ) + " bits) or fullscreen";
     for ( const auto &entry : rejected )
     {
         if ( entry.memory && (s.free/1024>entry.free/1024||s.block/1024>entry.block/1024) )
             continue;
-        if ( (entry.test==id||(entry.test==screenFailure&&graphicsTest( id ))||
-               (entry.test==clientFailure&&graphicsTest( id )&&id>=demo::firstTest)) &&
+        bool software = graphicsTest( id ) && !glTest( id );
+        if ( (entry.test==id||(entry.test==screenFailure&&software)||
+               (entry.test==clientFailure&&software&&id>=demo::firstTest)) &&
              entry.mode == rejectionKey( entry.test ) )
             return entry.reason + " (F5 to recheck)";
     }
@@ -226,12 +249,12 @@ static std::string unavailable( int id, const SetupResources &s )
     unsigned reclaim = 0;
     if ( graphicsTest( id ) && !consoleOnly )
     {
-        if ( !s.native && !s.alreadyOpen )
+        if ( !glTest( id ) && !s.native && !s.alreadyOpen )
             return "SDL cannot open this display mode";
         if ( id >= demo::firstTest && !fullscreen && s.desktopW && (s.w>s.desktopW||s.h>s.desktopH) )
             return "Frame exceeds Workbench client limit " + number( s.desktopW ) + "x" +
                    number( s.desktopH );
-        if ( !s.alreadyOpen )
+        if ( !s.alreadyOpen && !glTest( id ) )
         {
             s.addScreen( b );
             reclaim = s.reclaim;
@@ -254,7 +277,7 @@ static std::string unavailable( int id, const SetupResources &s )
 static std::string requirementText( int id, const SetupResources &s )
 {
     MemoryBudget b = workloadBudget( id, s.w, s.h );
-    if ( graphicsTest( id ) )
+    if ( graphicsTest( id ) && !glTest( id ) )
         s.addScreen( b );
     std::string text = b.total ? "Extra RAM >= " + kib( b.total ) + "; block >= " + kib( b.largest )
                                : "Resident RAM/stack; small working set";
@@ -268,7 +291,9 @@ static std::string requirementText( int id, const SetupResources &s )
         text += "; full client";
     if ( id == 14 )
         text += " | AHI stereo S16, 22050 Hz";
-    if ( graphicsTest( id ) && id >= firstVisual )
+    if ( glTest( id ) )
+        text += " | MiniGL + 3D driver, driver memory extra";
+    if ( id >= firstVisual && id < graphicsEnd )
         text += " | synthetic audio";
     return text;
 }

@@ -307,7 +307,7 @@ static void drawResults( const UILayout &l )
                  canonicalTest( r ) + " | " + resultMode( r ) + " | " + r[19] );
         auto describe = []( const Record *v )
         {
-            if ( v && (*v)[17] == "SKIPPED" )
+            if ( v && ((*v)[17]=="SKIPPED"||(*v)[17]=="ERROR") )
                 return reading( v ) + " | " + (*v)[25];
             return v ? reading( v ) + " " + (*v)[19] + " | " + (*v)[1] + " | " + (*v)[5] + " | " +
                            (*v)[4]
@@ -317,7 +317,8 @@ static void drawResults( const UILayout &l )
             fitted( 8, l.detailY + 19, ui.w - 16, "A: " + describe( ra ) );
         if ( l.detailH >= 64 )
         {
-            fitted( 8, l.detailY + 35, ui.w - 16, compare ? "B: " + describe( rb ) : r[8] + " | " + r[9] );
+            fitted( 8, l.detailY + 35, ui.w - 16, compare ? "B: " + describe( rb )
+                                                 : r[3] == "OpenGL" ? r[25] : r[8] + " | " + r[9] );
             auto system = r[7].find( "; Workbench " );
             fitted( 8, l.detailY + 51, ui.w - 16,
                      system == std::string::npos ? r[7] : r[7].substr( system + 2 ) );

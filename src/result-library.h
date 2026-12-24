@@ -229,7 +229,10 @@ static void openFilter( int field )
 // Identify the metric used for result comparison.
 static std::string metricKey( const Record &r )
 {
-    return csvquote( canonicalTest( r ) ) + "," + csvquote( r[19] );
+    std::string key = csvquote( canonicalTest( r ) ) + "," + csvquote( r[19] );
+    if ( r[7].find( "; torus=normals-v2" ) != std::string::npos )
+        key += ",normals-v2";
+    return key;
 }
 
 // Build the key that pairs matching results.

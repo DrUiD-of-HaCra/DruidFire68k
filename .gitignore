@@ -20,6 +20,8 @@
 !/src/demo-textures.h
 !/src/dhrystone.c
 !/src/font.h
+!/src/gl-canyon.h
+!/src/opengl.h
 !/src/kernels.c
 !/src/main.cpp
 !/src/milkdrop.h

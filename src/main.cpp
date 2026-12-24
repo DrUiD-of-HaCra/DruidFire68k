@@ -1,4 +1,5 @@
 #include <SDL/SDL.h>
+#include <SDL/SDL_opengl.h>
 #include <SDL/SDL_syswm.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -156,6 +157,15 @@ static Test tests[] = {
       "Based on Ryan Geiss / Nullsoft: MilkDrop 2.25c composite shader, plugin.cpp." },
     { "Whetstone single", "CPU", "MWIPS", "Original eight sections; single precision, hardware FPU build.",
       "C/C++ source: Roy Longbottom. Original benchmark: H. Curnow and B. Wichmann." },
+    { "GL depth buffer", "OpenGL", "fps", "Four coloured tetrahedron faces with Z and no culling." },
+    { "GL Boing texture", "OpenGL", "fps", "Same tetrahedron with a 256x256 nearest-filtered checker.",
+      "Boing ball visual reference: Dale Luck and R. J. Mical (1984)." },
+    { "GL immediate torus", "OpenGL", "fps", "1024 textured triangles submitted with glBegin and glEnd." },
+    { "GL indexed torus", "OpenGL", "fps", "Same mesh and texture, submitted with glDrawElements." },
+    { "GL texture stream", "OpenGL", "fps", "Indexed torus with a 64x64 RGBA upload every frame." },
+    { "GL alpha layers", "OpenGL", "fps", "Eight overlapping textured rings with alpha blending and no Z writes." },
+    { "GL SDL overlay", "OpenGL", "fps", "Indexed torus plus an animated 192x32 SDL_OPENGLBLIT panel." },
+    { "GL canyon flight", "OpenGL", "fps", "Banking camera over a river and sandstone cliffs. 4930 textured triangles per frame." },
 };
 
 // Keep the old gradient name readable in existing result files.
@@ -167,17 +177,36 @@ static const int testCount = sizeof( tests ) / sizeof( tests[0] );
 static constexpr int firstVisual = demo::firstTest + demo::effectCount;
 static constexpr int graphicsEnd = firstVisual + vis::Count;
 static constexpr int whetDouble = 1, whetSingle = graphicsEnd;
-static_assert( testCount == whetSingle + 1, "Benchmark catalogue and test IDs must agree" );
+static constexpr int standardTestCount = whetSingle + 1;
+enum {
+    glDepth = standardTestCount,
+    glBoing,
+    glImmediate,
+    glIndexed,
+    glStream,
+    glLayers,
+    glOverlay,
+    glCanyon
+};
+static_assert( testCount == glCanyon + 1, "Benchmark catalogue and test IDs must agree" );
+
+// Keep optional on-screen MiniGL workloads separate from the software suite.
+static bool glTest( int id )
+{
+    return id >= glDepth && id <= glCanyon;
+}
 
 // Identify tests that need a graphics target.
 static bool graphicsTest( int id )
 {
-    return id >= 15 && id < graphicsEnd;
+    return (id>=15&&id<graphicsEnd) || glTest( id );
 }
 
 // Display order is independent of the IDs used by the rendering and timing code.
 static int testAtRow( int row )
 {
+    if ( glTest( row ) )
+        return row;
     if ( row == 1 )
         return whetSingle;
     if ( row > 1 )
@@ -213,7 +242,7 @@ static Hardware hw;
 static SDL_Surface *display = 0;
 static Canvas frame;
 static UISurface ui;
-static int uiDepth = 0;
+static int uiDepth = 0, desktopDepth = 0;
 static int uiWidth = 280, uiHeight = 180;
 static bool uiMaximized = true;
 static bool onlineEnabled = true;
@@ -249,7 +278,7 @@ static const char *resultCulling( const std::vector<std::string> &r )
 // Return the display label for a visibility mode.
 static const char *visibilityName( int i )
 {
-    if ( i == demo::firstTest + demo::ReliefTorus )
+    if ( glTest( i ) || i == demo::firstTest + demo::ReliefTorus )
         return "Z";
     return i < 22 || i >= demo::firstTest    ? "NONE"
            : i == 22                         ? "CLEAR"
@@ -281,6 +310,8 @@ static bool rendererSelectable( int i )
 // Return the renderer label.
 static const char *rendererName( int i )
 {
+    if ( glTest( i ) )
+        return "MiniGL";
     if ( !graphicsTest( i ) )
         return "N/A";
     if ( rendererSelectable( i ) )
@@ -297,6 +328,8 @@ static const char *resultRenderer( const std::vector<std::string> &r )
         return "INT";
     if ( r[7].find( "; renderer=FPU-v1" ) != std::string::npos )
         return "FPU";
+    if ( r[7].find( "; renderer=MiniGL-v1" ) != std::string::npos )
+        return "MiniGL";
     // Schema-2 history written before this switch used FPU for all sprites/meshes.
     for ( int i = 15; i < graphicsEnd; i++ )
         if ( testNameMatches( i, r[2] ) )
@@ -376,6 +409,8 @@ static void updateLatest( long row, const Record &r )
                                          atoi( r[16].c_str( ) )!=int( fullscreen )) )
                 continue;
             if ( graphicsTest( i ) && strcmp( resultRenderer( r ), rendererName( i ) ) )
+                continue;
+            if ( i >= glImmediate && i <= glOverlay && r[7].find( "; torus=normals-v2" ) == std::string::npos )
                 continue;
             if ( graphicsTest( i ) && i >= 22 && strcmp( resultVisibility( r ), visibilityName( i ) ) )
                 continue;
@@ -460,7 +495,8 @@ static bool pollCancel( )
     {
         if ( console_break_requested( ) )
             cancel = true;
-        return cancel;
+        if ( !glTest( runningTest ) )
+            return cancel;
     }
     SDL_Event e;
     while ( SDL_PollEvent( &e ) )
@@ -498,7 +534,8 @@ static bool pollCancel( )
 // Switch the SDL display to the requested mode.
 static SDL_Surface *setmode( int w, int h, int b, bool full, bool resizable = false )
 {
-    if ( display && display->w == w && display->h == h && display->format->BitsPerPixel == b &&
+    if ( display && !(display->flags&SDL_OPENGL) && display->w == w && display->h == h &&
+         display->format->BitsPerPixel == b &&
          bool( display->flags & SDL_FULLSCREEN ) == full &&
          bool( display->flags & SDL_RESIZABLE ) == resizable )
         return display;
@@ -664,6 +701,7 @@ struct BenchmarkFrameScope {
 };
 #include "result-library.h"
 #include "result-browser.h"
+#include "opengl.h"
 #include "requirements.h"
 #include "ui-draw.h"
 
@@ -682,8 +720,10 @@ static Result baseResult( int i )
     r.graphics = hw.graphics;
     r.audio = hw.audio;
     r.target = BENCH_TARGET
-        "; GCC " __VERSION__ "; O2; hard-float; no LTO; SDL12-RTG; native32; static-pixel-layout"
-        "; DruidFire " DRUIDFIRE_VERSION " build " AB_STRING( DRUIDFIRE_BUILD ) " (" DRUIDFIRE_REVISION ")";
+        "; GCC " __VERSION__ "; O2; hard-float; no LTO; SDL12-RTG r12";
+    if ( !glTest( i ) )
+        r.target += "; native32; static-pixel-layout";
+    r.target += "; DruidFire " DRUIDFIRE_VERSION " build " AB_STRING( DRUIDFIRE_BUILD ) " (" DRUIDFIRE_REVISION ")";
     r.target += "; " + std::string( hw.system ) + "; Chip RAM " + number( hw.chip_kib ) +
                 " KiB; Fast RAM " + number( hw.fast_kib ) + " KiB";
     if ( hw.vram_kib )
@@ -692,12 +732,13 @@ static Result baseResult( int i )
     }
     if ( graphicsTest( i ) )
     {
-        if ( consoleOnly )
+        if ( consoleOnly && !glTest( i ) )
         {
             r.test += " (offscreen)";
             r.target += "; output=offscreen";
         }
-        r.target += "; texture-layout=native-v1";
+        if ( !glTest( i ) )
+            r.target += "; texture-layout=native-v1";
         r.rw = sizes[resolution][0];
         r.rh = sizes[resolution][1];
         r.rb = depths[depthIndex];
@@ -706,6 +747,13 @@ static Result baseResult( int i )
             r.rb = 8;
         r.target += std::string( "; renderer=" ) + rendererName( i ) +
                     "-v1; visibility=" + visibilityName( i ) + "-v1; cull=" + cullingName( i ) + "-v1";
+        if ( glTest( i ) )
+        {
+            r.target += i == glOverlay ? "; output=SDL_OPENGLBLIT" : "; output=SDL_OPENGL";
+            if ( i >= glImmediate && i <= glOverlay )
+                r.target += "; torus=normals-v2";
+            return r;
+        }
         if ( i == 30 )
         {
             r.target += "; background=cubemap128-v1";
@@ -738,8 +786,11 @@ static bool record( Result &r )
         return false;
     }
     char summary[256];
-    snprintf( summary, sizeof( summary ), "%s: %s %.5g %s / %.3f s / %dx%dx%d", r.status.c_str( ),
-               r.test.c_str( ), r.value, r.unit.c_str( ), r.seconds, r.aw, r.ah, r.ab );
+    if ( r.status == "SKIPPED" || r.status == "ERROR" )
+        snprintf( summary, sizeof( summary ), "%s: %s | %s", r.status.c_str( ), r.test.c_str( ), r.detail.c_str( ) );
+    else
+        snprintf( summary, sizeof( summary ), "%s: %s %.5g %s / %.3f s / %dx%dx%d", r.status.c_str( ),
+                   r.test.c_str( ), r.value, r.unit.c_str( ), r.seconds, r.aw, r.ah, r.ab );
     if ( !sessionPath[0] )
     {
         logline( summary );
@@ -906,6 +957,11 @@ static Result executeTest( int i, bool keepDisplay )
         progress( i );
     double elapsed = 0, iterations = 0;
     uint32_t check = 0;
+    if ( glTest( i ) )
+    {
+        runOpenGL( i, r );
+        return r;
+    }
     if ( graphicsTest( i ) )
     {
         BenchmarkFrameScope frameScope;
@@ -1361,6 +1417,8 @@ static Result runTest( int id, bool keepDisplay = false )
 // Return the test selected in the interface.
 static bool chosenTest( int type, int i )
 {
+    if ( glTest( i ) )
+        return type == 8 || (type==-2&&i==selected);
     return type == -1 || (type==-2&&i==selected) || (type==0&&(i<4||i==whetSingle)) ||
            (type==1&&i>=4&&i<=10) || (type==2&&i>=11&&i<=14) ||
            (type==3&&i>=15&&i<=22) || (type==4&&i>=23&&i<demo::firstTest) ||
@@ -1433,7 +1491,7 @@ static void runGroup( int type, bool sweep = false, bool interactive = false )
         return;
     }
     comparisonDirty = true;
-    if ( ok && skipped )
+    if ( ok && skipped && completed )
         message = number( skipped ) + " skipped. See requirements or result details.";
     if ( cancel )
         message = "Stopped. Completed measurements are available in Results.";
@@ -1612,6 +1670,8 @@ static void action( int id )
         runGroup( 6, false, true );
     if ( id == 219 )
         runGroup( 7, false, true );
+    if ( id == 220 )
+        runGroup( 8, false, true );
     if ( id == 221 || id == 222 )
     {
         bool compare = id == 222 || picker == SetPicker::OnlineCompare || picker == SetPicker::Compare;
@@ -2134,8 +2194,9 @@ int main( int argc, char **argv )
     }
     window_load_icon( );
     SDL_EventState( SDL_SYSWMEVENT, SDL_ENABLE );
+    desktopDepth = SDL_GetVideoInfo( )->vfmt->BitsPerPixel;
     if ( !uiDepth )
-        uiDepth = SDL_GetVideoInfo( )->vfmt->BitsPerPixel;
+        uiDepth = desktopDepth;
     if ( !restore( ) )
     {
         logline( "FAIL UI allocation/video" );

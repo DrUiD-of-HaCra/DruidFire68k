@@ -180,12 +180,12 @@ static const char *const aboutLines[] = {
     "Compiler: GCC " __VERSION__,
     "Target: Motorola " BENCH_TARGET " + hardware FPU / AmigaOS",
     "Build options: -O2 / hard-float / no LTO / nix20",
-    "Graphics: SDL 1.2 / RTG",
+    "Graphics: SDL12-RTG r12 / optional OpenGL via MiniGL",
     "Timing: timer.device EClock; wall time includes scheduling.",
     "Hardware/emulator and JIT settings: record in the run label.",
     "",
     "Third-party licenses and credits",
-    "SDL 1.2.14 (Sam Lantinga and contributors) - LGPL 2.1 or later",
+    "SDL 1.2.15 (Sam Lantinga and contributors) - LGPL 2.1 or later",
     "Geiss (Ryan Geiss) - BSD 3-Clause",
     "AVS and MilkDrop 2.25c (Nullsoft) - BSD 3-Clause",
     "MilkDrop 1.04b (Nullsoft) - zlib license",
@@ -378,15 +378,15 @@ static void drawUI( )
                 205, false, testReady[selected], ButtonStyle::Run,
                 "Run the selected test once. Graphics use the current screen mode." );
         button( l.cellX( 1, 3 ), y, runW, l.controlH,
-                captionFor( runW, "Run all - current mode", "All - current mode", "All - current" ),
+                captionFor( runW, "Standard - current mode", "Standard suite", "Standard" ),
                 206, false, true, ButtonStyle::Run,
-                "Run all tests once using the current resolution, colour depth and window or full screen." );
+                "Run the 52 standard tests in the current mode. OpenGL runs separately." );
         button( l.cellX( 2, 3 ), y, runW, l.controlH,
-                captionFor( runW, "Run all - 42 screen modes", "Run all - 42 modes", "All - 42 modes" ),
+                captionFor( runW, "Standard - 42 screen modes", "Standard - 42 modes", "42 modes" ),
                 215, false, true, ButtonStyle::Run,
-                "Run CPU, RAM and audio once. Run all graphics tests in 42 modes (7 sizes, 3 depths, window and full screen). ESC stops the series." );
+                "Run CPU, RAM and audio once, software graphics in 42 modes. OpenGL runs separately." );
         y += l.controlStep;
-        const char *groups[] = { "CPU", "RAM", "Audio", "2D", "3D", "Demo", "Visualizers" };
+        const char *groups[] = { "CPU", "RAM", "Audio", "2D", "3D", "Demo", "Visualizers", "OpenGL" };
         const char *hints[] = {
             "Run all CPU tests, including Dhrystone, Whetstone and integer arithmetic.",
             "Run all RAM tests to measure memory latency and copy speed.",
@@ -394,19 +394,23 @@ static void drawUI( )
             "Run all 2D drawing, copying and sprite tests in the current screen mode.",
             "Run all software 3D rendering tests in the current screen mode.",
             "Run all demoscene effects in the current screen mode.",
-            "Run all music visualizers with synthetic audio in the current screen mode."
+            "Run all music visualizers with synthetic audio in the current screen mode.",
+            "Run the eight OpenGL tests. Requires MiniGL and a 16-bit or 32-bit mode."
         };
-        const int ids[] = { 210, 211, 212, 213, 214, 218, 219 };
-        const int types[] = { 0, 1, 2, 3, 4, 6, 7 };
-        for ( int g = 0; g < 7; ++g )
+        const int ids[] = { 210, 211, 212, 213, 214, 218, 219, 220 };
+        const int types[] = { 0, 1, 2, 3, 4, 6, 7, 8 };
+        int groupW = l.cellW( 8 );
+        for ( int g = 0; g < 8; ++g )
         {
             bool enabled = false;
             for ( int i = 0; !enabled && i < testCount; ++i )
             {
                 enabled = chosenTest( types[g], i ) && testReady[i];
             }
-            const char *caption = g == 6 ? captionFor( l.cellW( 7 ), groups[g], "Vis FX", "FX" ) : groups[g];
-            button( l.cellX( g, 7 ), y, l.cellW( 7 ), l.controlH, caption, ids[g], false, enabled,
+            const char *caption = g == 6 ? captionFor( groupW, groups[g], "Vis FX", "FX" )
+                                : g == 7 ? captionFor( groupW, groups[g], "GL", "GL" )
+                                : g == 2 ? captionFor( groupW, groups[g], "Snd", "Snd" ) : groups[g];
+            button( l.cellX( g, 8 ), y, groupW, l.controlH, caption, ids[g], false, enabled,
                     ButtonStyle::Category, hints[g] );
         }
         ui.rect( 8, l.tableY, l.listW, l.tableH, 0xd7dfeb );
@@ -467,7 +471,8 @@ static void drawUI( )
                     auto r = history.readAt( latestRow[selected] );
                     if ( !r.empty( ) )
                     {
-                        snprintf( tmp, sizeof( tmp ), "Raster %.3f ms | SDL + RTG %.3f ms",
+                        snprintf( tmp, sizeof( tmp ), glTest( selected ) ? "GL draw %.3f ms | Swap %.3f ms"
+                                                                       : "Raster %.3f ms | SDL + RTG %.3f ms",
                                    atof( r[22].c_str( ) ), atof( r[23].c_str( ) ) );
                         fitted( 8, l.detailY + 35, ui.w - 16, tmp );
                     }
