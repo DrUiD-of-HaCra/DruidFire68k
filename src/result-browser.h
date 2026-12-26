@@ -5,7 +5,7 @@ struct ResultServer
     char host[256], port[6], path[512];
 
     // Read the same endpoint for publishing and browsing.
-    bool read( )
+    bool read( bool quiet = false )
     {
         CsvFile config( "PROGDIR:server.txt" );
         char extra;
@@ -16,7 +16,10 @@ struct ResultServer
         }
         if ( fields != 2 && fields != 3 )
         {
-            message = "Set host, port and optional PHP path in server.txt.";
+            if ( !quiet )
+            {
+                message = "Set host, port and optional PHP path in server.txt.";
+            }
             return false;
         }
         return true;
@@ -29,6 +32,55 @@ struct ResultServer
         return download_result_file( file, host, port, target.c_str( ), limit );
     }
 };
+
+// Compare three numeric fields locally and accept no server-supplied text or URLs.
+static bool newerRelease( const char *version )
+{
+    const int current[] = { DRUIDFIRE_MAJOR, DRUIDFIRE_MINOR, DRUIDFIRE_PATCH };
+    int difference = 0;
+    for ( int i = 0; i < 3; ++i )
+    {
+        size_t digits = strspn( version, "0123456789" );
+        if ( !digits || digits > 4 || version[digits] != (i == 2 ? '\0' : '.') )
+        {
+            return false;
+        }
+        if ( !difference )
+        {
+            difference = atoi( version ) - current[i];
+        }
+        version += digits;
+        if ( i < 2 )
+        {
+            ++version;
+        }
+    }
+    return difference > 0;
+}
+
+// Check once per GUI or CLI launch, before any timed work.
+static void startupUpdateCheck( )
+{
+    ResultServer server;
+    CsvFile disabled( "PROGDIR:no-update-check" );
+    if ( disabled.f || !server.read( true ) )
+    {
+        return;
+    }
+    char version[16];
+    check_for_updates( server.host, server.port, server.path, version );
+    if ( newerRelease( version ) )
+    {
+        if ( consoleOnly )
+        {
+            fprintf( stderr, "DruidFire %s available on GitHub.\n", version );
+        }
+        else
+        {
+            message = std::string( "DruidFire " ) + version + " available on GitHub.";
+        }
+    }
+}
 
 struct ServerSet
 {

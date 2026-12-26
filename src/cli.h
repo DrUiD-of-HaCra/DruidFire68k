@@ -14,6 +14,7 @@ static constexpr CliCategory cliCategories[] = { { "cpu", 0 },         { "memory
 static void cliHelp( )
 {
     puts( "DruidFireCLI " DRUIDFIRE_VERSION " - Amiga 68k Benchmark Suite\n"
+           "  --offline disables networking. --no-update-check skips only the startup check.\n"
            "  DruidFireCLI --list\n"
            "  DruidFireCLI --send FILE HOST PORT [/path/results.php]\n"
            "  DruidFireCLI --test ID | \"Test name\" [--resolution WIDTHxHEIGHT]\n"
@@ -60,6 +61,28 @@ static int cliTest( const char *arg )
 // Parse command-line options and run the requested benchmarks.
 int main( int argc, char **argv )
 {
+    bool offline = false, skipCheck = false;
+    int kept = 1;
+    for ( int i = 1; i < argc; ++i )
+    {
+        if ( !strcmp( argv[i], "--offline" ) )
+        {
+            offline = true;
+        }
+        else if ( !strcmp( argv[i], "--no-update-check" ) )
+        {
+            skipCheck = true;
+        }
+        else
+        {
+            argv[kept++] = argv[i];
+        }
+    }
+    argc = kept;
+    if ( !offline && !skipCheck )
+    {
+        startupUpdateCheck( );
+    }
     if ( argc == 1 || (argc==2&&(!strcmp( argv[1], "--help" )||!strcmp( argv[1], "?" ))) )
     {
         cliHelp( );
@@ -77,6 +100,11 @@ int main( int argc, char **argv )
     }
     if ( !strcmp( argv[1], "--send" ) )
     {
+        if ( offline )
+        {
+            fputs( "--offline disables --send.\n", stderr );
+            return 20;
+        }
         if ( argc != 5 && argc != 6 )
         {
             fputs( "Usage: DruidFireCLI --send FILE HOST PORT [/path/results.php]\n", stderr );

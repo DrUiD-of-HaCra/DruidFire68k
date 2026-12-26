@@ -15,6 +15,8 @@ New in 1.3.0
 * Filter by Display in Results. AGA and RTG scores stay separate even
   when the resolution, depth and fullscreen settings match.
 * Both programs include SDL12-RTG 1.2.15 r13.
+* Both programs check for a newer release at startup when online.
+  Each check adds one to a private launch count on the results server.
 
 Introduced in 1.2.0
 -------------------
@@ -62,14 +64,24 @@ results.csv, saved Results drawer and any customised server.txt.
 Open Local history to see earlier results.csv measurements. Keep
 DruidFire.info beside the executable for its Workbench artwork.
 
-Networking is optional. Only online browsing, downloads and uploads
-require a running AmiTCP-compatible TCP/IP stack providing
+Networking is optional. Version checks, online browsing, downloads and
+uploads require a running AmiTCP-compatible TCP/IP stack providing
 bsdsocket.library V4 or later. System information, all benchmarks,
 saving CSVs and comparing local sets work offline. In WinUAE,
 bsdsocket.library emulation can provide the network interface.
 
-Run DruidFire --offline to disable Online and Send. For the same
-behaviour when launching from the Workbench icon,
+With server.txt and TCP/IP available, the GUI and CLI each make one
+empty HTTP request at startup, including CLI help and list commands.
+The server returns the latest release number. DruidFire compares it
+locally and displays a notice in the GUI or on CLI standard error.
+No update is downloaded. The check sends no identifier, version,
+hardware details or results. The server keeps a private total of checks.
+The hosting provider may record IP addresses in access logs.
+
+Use --no-update-check or put an empty file named no-update-check beside
+the programs to skip this request while keeping Online and Send.
+Use --offline in either program to disable networking, including CLI
+--send. For the same GUI behaviour when starting from Workbench,
 rename server.txt and restart DruidFire. Restore the filename to enable
 online controls again. The included server.txt points to the public
 catalogue at druidscave.alwaysdata.net, port 80, /amiga/results.php.

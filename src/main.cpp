@@ -2313,6 +2313,7 @@ struct AppResources {
 // Initialize the application and run its main loop.
 int main( int argc, char **argv )
 {
+    bool updateCheck = true;
     bool baseline = false;
     bool benchmarkFill = false;
     bool explicitResults = false;
@@ -2321,6 +2322,10 @@ int main( int argc, char **argv )
         if ( !strcmp( argv[i], "--offline" ) )
         {
             onlineEnabled = false;
+        }
+        else if ( !strcmp( argv[i], "--no-update-check" ) )
+        {
+            updateCheck = false;
         }
         else if ( !strcmp( argv[i], "--ui-8bit" ) )
             uiDepth = 8;
@@ -2408,6 +2413,11 @@ int main( int argc, char **argv )
         fclose( info );
     }
     tab = TabBenchmarks;
+    if ( onlineEnabled && updateCheck )
+    {
+        drawUI( );
+        startupUpdateCheck( );
+    }
     if ( benchmarkFill )
     {
         selected = 15;
