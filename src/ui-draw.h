@@ -180,7 +180,7 @@ static const char *const aboutLines[] = {
     "Compiler: GCC " __VERSION__,
     "Target: Motorola " BENCH_TARGET " + hardware FPU / AmigaOS",
     "Build options: -O2 / hard-float / no LTO / nix20",
-    "Graphics: SDL12-RTG r12 / optional OpenGL via MiniGL",
+    "Graphics: SDL12-RTG r13 / RTG and AGA / optional MiniGL on RTG",
     "Timing: timer.device EClock; wall time includes scheduling.",
     "Hardware/emulator and JIT settings: record in the run label.",
     "",
@@ -349,13 +349,23 @@ static void drawUI( )
         lastAvailabilityCheck = SDL_GetTicks( );
         char tmp[160];
         int y = l.contentY;
-        snprintf( tmp, sizeof( tmp ), "%dx%d", sizes[resolution][0], sizes[resolution][1] );
-        button( l.cellX( 0, 4 ), y, l.cellW( 4 ), l.controlH, tmp, 201 );
+        int columns = agaModes.empty( ) ? 4 : 5;
+        int cell = l.cellW( columns );
+        int extra = std::max( 0, 9 * uiCharWidth( ) + (l.small ? 4 : 8) - cell );
+        if ( columns == 5 )
+        {
+            button( l.cellX( 0, columns ), y, cell - extra, l.controlH, useAGA ? "AGA" : "RTG",
+                    254, useAGA, !agaUI, ButtonStyle::Normal,
+                    agaUI ? "AGA fullscreen. Press Esc to quit." : "Choose RTG or native AGA for graphics tests." );
+        }
+        snprintf( tmp, sizeof( tmp ), "%dx%d", modeWidth( ), modeHeight( ) );
+        button( l.cellX( columns - 4, columns ) - extra, y, cell + extra, l.controlH, tmp, 201 );
         snprintf( tmp, sizeof( tmp ), "%d-bit", depths[depthIndex] );
-        button( l.cellX( 1, 4 ), y, l.cellW( 4 ), l.controlH, tmp, 202 );
-        button( l.cellX( 2, 4 ), y, l.cellW( 4 ), l.controlH, fullscreen ? "Full" : "Window", 203 );
+        button( l.cellX( columns - 3, columns ), y, cell, l.controlH, tmp, 202, false, !useAGA );
+        button( l.cellX( columns - 2, columns ), y, cell, l.controlH, fullscreen ? "Full" : "Window",
+                203, false, !useAGA );
         snprintf( tmp, sizeof( tmp ), "%.0f s", duration );
-        button( l.cellX( 3, 4 ), y, l.cellW( 4 ), l.controlH, tmp, 204 );
+        button( l.cellX( columns - 1, columns ), y, cell, l.controlH, tmp, 204 );
         y += l.controlStep;
         snprintf( tmp, sizeof( tmp ), ui.w < 720 ? "%s" : "Render: %s", integerRenderer ? "INT" : "FPU" );
         button( l.cellX( 0, 4 ), y, l.cellW( 4 ), l.controlH, tmp, 208, integerRenderer );
@@ -381,10 +391,15 @@ static void drawUI( )
                 captionFor( runW, "Standard - current mode", "Standard suite", "Standard" ),
                 206, false, true, ButtonStyle::Run,
                 "Run the 52 standard tests in the current mode. OpenGL runs separately." );
+        char suite[48], modes[24];
+        snprintf( tmp, sizeof( tmp ), "Standard - %d %s modes", modeCount( ), useAGA ? "AGA" : "screen" );
+        snprintf( suite, sizeof( suite ), "Standard - %d modes", modeCount( ) );
+        snprintf( modes, sizeof( modes ), "%d modes", modeCount( ) );
         button( l.cellX( 2, 3 ), y, runW, l.controlH,
-                captionFor( runW, "Standard - 42 screen modes", "Standard - 42 modes", "42 modes" ),
+                captionFor( runW, tmp, suite, modes ),
                 215, false, true, ButtonStyle::Run,
-                "Run CPU, RAM and audio once, software graphics in 42 modes. OpenGL runs separately." );
+                useAGA ? "Run CPU, RAM and audio once, then software graphics in all native AGA modes."
+                       : "Run CPU, RAM and audio once, software graphics in 42 modes. OpenGL runs separately." );
         y += l.controlStep;
         const char *groups[] = { "CPU", "RAM", "Audio", "2D", "3D", "Demo", "Visualizers", "OpenGL" };
         const char *hints[] = {
@@ -395,7 +410,7 @@ static void drawUI( )
             "Run all software 3D rendering tests in the current screen mode.",
             "Run all demoscene effects in the current screen mode.",
             "Run all music visualizers with synthetic audio in the current screen mode.",
-            "Run the eight OpenGL tests. Requires MiniGL and a 16-bit or 32-bit mode."
+            "Run the eight OpenGL tests. Requires RTG, MiniGL and a 16-bit or 32-bit mode."
         };
         const int ids[] = { 210, 211, 212, 213, 214, 218, 219, 220 };
         const int types[] = { 0, 1, 2, 3, 4, 6, 7, 8 };
@@ -471,9 +486,10 @@ static void drawUI( )
                     auto r = history.readAt( latestRow[selected] );
                     if ( !r.empty( ) )
                     {
-                        snprintf( tmp, sizeof( tmp ), glTest( selected ) ? "GL draw %.3f ms | Swap %.3f ms"
-                                                                       : "Raster %.3f ms | SDL + RTG %.3f ms",
-                                   atof( r[22].c_str( ) ), atof( r[23].c_str( ) ) );
+                        const char *timing = glTest( selected ) ? "GL draw %.3f ms | Swap %.3f ms"
+                                             : useAGA ? "Raster %.3f ms | SDL + AGA %.3f ms"
+                                                      : "Raster %.3f ms | SDL + RTG %.3f ms";
+                        snprintf( tmp, sizeof( tmp ), timing, atof( r[22].c_str( ) ), atof( r[23].c_str( ) ) );
                         fitted( 8, l.detailY + 35, ui.w - 16, tmp );
                     }
                 }

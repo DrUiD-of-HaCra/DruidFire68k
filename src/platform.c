@@ -15,6 +15,7 @@
 #include <proto/intuition.h>
 #include <proto/graphics.h>
 #include <graphics/displayinfo.h>
+#include <graphics/gfxbase.h>
 #include <proto/cybergraphics.h>
 #include <cybergraphx/cybergraphics.h>
 #include <stdarg.h>
@@ -485,6 +486,18 @@ double bench_now( void )
     return ((double)v.ev_hi*4294967296.0+v.ev_lo) / (double)hz;
 }
 
+// Check for the Lisa chip and the graphics.library version required by SDL.
+int aga_available( void )
+{
+    struct GfxBase *gfx = (struct GfxBase *)OpenLibrary( "graphics.library", 40 );
+    int available = gfx && (gfx->ChipRevBits0&GFXF_AA_LISA);
+    if ( gfx )
+    {
+        CloseLibrary( (struct Library *)gfx );
+    }
+    return available;
+}
+
 // Collect the system information stored with benchmark results.
 void hardware_read( Hardware *h )
 {
@@ -639,11 +652,18 @@ void hardware_read( Hardware *h )
         CloseLibrary( P96Base );
         P96Base = 0;
     }
-    line( h, INFO_GRAPHICS, "Path: native raster pixels -> SDL surface -> CGX/P96 bitmap." );
+    if ( aga_available( ) )
+    {
+        line( h, INFO_GRAPHICS, "AGA: 8-bit fullscreen, chunky-to-planar conversion." );
+    }
+    if ( CyberGfxBase )
+    {
+        line( h, INFO_GRAPHICS, "RTG: native raster pixels -> SDL surface -> CGX/P96 bitmap." );
+    }
     line( h, INFO_GRAPHICS, "8-bit output uses a fixed RGB332 palette; 16/32 use SDL masks." );
     line( h, INFO_GRAPHICS, "Window depth is a surface depth; Workbench may remain 32-bit." );
     line( h, INFO_GRAPHICS, "Fullscreen opens an Amiga screen; WinUAE stays windowed." );
-    line( h, INFO_GRAPHICS, "3D: software rasterizer. Hardware 3D backend reserved." );
+    line( h, INFO_GRAPHICS, "3D: software rasterizer. Optional MiniGL tests require RTG." );
     if ( ExpansionBase )
     {
         struct ConfigDev *cd = 0;

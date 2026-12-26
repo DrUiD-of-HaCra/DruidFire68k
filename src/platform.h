@@ -47,6 +47,9 @@ int publish_results_file( const char *temporary, const char *destination );
 // Collect the system information stored with benchmark results.
 void hardware_read( Hardware *h );
 
+// Check for the Lisa chip and the graphics.library version required by SDL.
+int aga_available( void );
+
 // Read the benchmark clock in seconds.
 double bench_now( void );
 

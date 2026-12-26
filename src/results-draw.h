@@ -8,6 +8,7 @@ static std::string resultMode( const Record &r )
     const std::string mode = filterValue( r, ScreenMode );
     return r[10] + "x" + r[11] + "x" + r[12] +
            (mode == "Offscreen" ? " RAM "
+             : mode == "AGA"     ? " AGA "
              : mode == "Full"    ? " F "
                                  : " W ") +
            resultRenderer( r ) + "/" + resultVisibility( r ) +
@@ -180,7 +181,7 @@ static void drawResults( const UILayout &l )
             "Filter results by the selected benchmark and its configuration." );
     button( filterActionX, filterY + l.resultControlStep, filterActionW, filterH, "Reset", 239, false, true,
             ButtonStyle::Normal, "Clear all results filters." );
-    const char *emptyLabels[] = { "Group", "Size", "Bits", "Window/full", "Test", "Render", "Vis", "BFC" };
+    const char *emptyLabels[] = { "Group", "Size", "Bits", "Display", "Test", "Render", "Vis", "BFC" };
     const int widths[][5] = { { 0, 20, 53, 70, 100 }, { 0, 38, 61, 79, 100 } };
     for ( int f = 0; f < FieldCount; f++ )
     {
@@ -191,8 +192,6 @@ static void drawResults( const UILayout &l )
             label += "-bit";
         if ( f == Group && label == "Memory" && compact )
             label = "RAM";
-        if ( f == ScreenMode && label == "Window/full" && compact )
-            label = "Win/Full";
         button( left, filterY + row * l.resultControlStep, right - left - 3, filterH,
                 label.c_str( ), 224 + f, filterMenu == f || !filters[f].empty( ) );
     }

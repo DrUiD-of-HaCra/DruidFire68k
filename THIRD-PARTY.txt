@@ -1,4 +1,4 @@
-DruidFire 1.2.0 - third-party software and credits
+DruidFire 1.3.0 - third-party software and credits
 ================================================
 
 Dhrystone 2.1
@@ -24,7 +24,10 @@ This release uses the LGPL version 3 option for SDL. See
 Licenses/LGPL-3.0.txt and Licenses/GPL-3.0.txt.
 Upstream port: https://github.com/AmigaPorts/libSDL12
 SDL source, SDK and build instructions:
-https://github.com/DrUiD-of-HaCra/SDL12-RTG/releases/tag/1.2.15-r12
+https://github.com/DrUiD-of-HaCra/SDL12-RTG/releases/tag/1.2.15-r13
+
+The AGA driver in SDL12-RTG r13 uses Mikael Kalms' public domain
+c2p1x1_8_c5_bm converter for compatible full-screen updates.
 
 The SDL12-RTG SDK supplies the libGL client used to call MiniGL.
 MiniGL, Warp3D, Wazp3D and QuarkTex NG are installed separately.

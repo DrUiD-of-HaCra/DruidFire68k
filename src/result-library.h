@@ -104,7 +104,7 @@ enum ResultField {
 static std::string filters[FieldCount];
 static int filterMenu = -1;
 static std::vector<std::string> filterOptions;
-static const char *fieldNames[] = { "Group", "Resolution", "Depth",      "Window mode",
+static const char *fieldNames[] = { "Group", "Resolution", "Depth",      "Display mode",
                                     "Test",  "Renderer",   "Visibility", "Culling" };
 
 // Read the result field used by the selected filter.
@@ -135,6 +135,10 @@ static std::string filterValue( const Record &r, int field )
     case Bits:
         return r[12];
     case ScreenMode:
+        if ( agaResult( r ) )
+        {
+            return "AGA";
+        }
         if ( r[7].find( "; output=offscreen" ) != std::string::npos )
             return "Offscreen";
         return r[16] == "1" ? "Full" : "Window";
@@ -243,7 +247,8 @@ static std::string comparisonKey( const Record &r )
         return key;
     for ( int i = 10; i <= 16; i++ )
         key += "," + csvquote( r[i] );
-    return key + "," + resultRenderer( r ) + "," + resultVisibility( r ) + "," + resultCulling( r );
+    return key + "," + filterValue( r, ScreenMode ) + "," + resultRenderer( r ) + "," +
+           resultVisibility( r ) + "," + resultCulling( r );
 }
 
 // Read the performance value from a result row.

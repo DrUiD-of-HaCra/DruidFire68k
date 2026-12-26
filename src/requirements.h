@@ -157,7 +157,7 @@ static MemoryBudget workloadBudget( int id, int w, int h )
 
 struct SetupResources {
     unsigned free = 0, block = 0, reclaim = 0, chunks[MEMORY_BLOCK_COUNT] = {};
-    int w = sizes[resolution][0], h = sizes[resolution][1], bits = depths[depthIndex], native = 0;
+    int w = modeWidth( ), h = modeHeight( ), bits = depths[depthIndex], native = 0;
     int desktopW = 0, desktopH = 0;
     bool alreadyOpen = false;
 
@@ -171,7 +171,8 @@ struct SetupResources {
         alreadyOpen = display && !(display->flags&(SDL_RESIZABLE|SDL_OPENGL)) && display->w == w && display->h == h &&
                       display->format->BitsPerPixel == bits &&
                       bool( display->flags & SDL_FULLSCREEN ) == fullscreen;
-        native = SDL_VideoModeOK( w, h, bits, SDL_SWSURFACE | (fullscreen ? SDL_FULLSCREEN : 0) );
+        // The Workbench interface remains on CGX while the user selects AGA modes.
+        native = useAGA ? 8 : SDL_VideoModeOK( w, h, bits, SDL_SWSURFACE | (fullscreen ? SDL_FULLSCREEN : 0) );
         if ( display && !alreadyOpen && display->pixels && !(display->flags&SDL_HWSURFACE) )
             reclaim = unsigned( display->pitch ) * display->h;
         if ( !fullscreen )
@@ -201,7 +202,7 @@ static int rejectionKey( int test )
 {
     if ( test == 14 )
         return 0;
-    return test < 0 || glTest( test ) ? selectedMode( ) % screenModes : selectedMode( );
+    return test < 0 || glTest( test ) ? screenKey( ) : selectedMode( );
 }
 
 // Cache a failed setup and its reason.
@@ -231,6 +232,10 @@ static std::string unavailable( int id, const SetupResources &s )
 {
     if ( id == 14 && !strcmp( hw.audio, "AHI unavailable" ) )
         return "AHI device unavailable";
+    if ( glTest( id ) && (useAGA || (consoleOnly&&videoDriver( "AGA" ))) )
+    {
+        return "OpenGL requires RTG";
+    }
     if ( glTest( id ) && s.bits == 8 )
         return "OpenGL needs 16 or 32 bits";
     if ( glTest( id ) && !fullscreen && desktopDepth && s.bits != desktopDepth )
@@ -285,8 +290,10 @@ static std::string requirementText( int id, const SetupResources &s )
         text += " (2 blocks)";
     text += " | " BENCH_TARGET "+FPU";
     if ( graphicsTest( id ) )
-        text += " | SDL/RTG " + number( s.w ) + "x" + number( s.h ) + "x" + number( s.bits ) +
-                (fullscreen ? " full" : " window");
+    {
+        text += useAGA ? " | SDL/AGA " : " | SDL/RTG ";
+        text += number( s.w ) + "x" + number( s.h ) + "x" + number( s.bits ) + (fullscreen ? " full" : " window");
+    }
     if ( graphicsTest( id ) && id >= demo::firstTest && !fullscreen )
         text += "; full client";
     if ( id == 14 )

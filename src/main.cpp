@@ -237,7 +237,8 @@ static const int sizes[][2] = { { 320, 256 },
 #endif
 };
 static const int depths[] = { 8, 16, 32 };
-static constexpr int screenModes = 7 * 3 * 2;
+static constexpr int rtgSizes = 7;
+static constexpr int screenModes = rtgSizes * 3 * 2;
 static Hardware hw;
 static SDL_Surface *display = 0;
 static Canvas frame;
@@ -253,6 +254,56 @@ static int tabScroll[TabCount] = {};
 static bool quit = false, cancel = false;
 static int tab = TabAbout, scroll = 0, selected = 0, resolution = 1, depthIndex = 2, resultSelection = -1;
 static bool fullscreen = false, editingLabel = false;
+static bool agaUI = false, useAGA = false;
+static std::vector<SDL_Rect> agaModes;
+static int agaResolution = 0;
+
+// Keep the RTG settings while the selected AGA mode is active.
+static void selectOutput( bool aga )
+{
+    static int rtgResolution, rtgDepth;
+    static bool rtgFull;
+    if ( aga == useAGA || agaModes.empty( ) || (!aga&&agaUI) )
+    {
+        return;
+    }
+    if ( aga )
+    {
+        rtgResolution = resolution;
+        rtgDepth = depthIndex;
+        rtgFull = fullscreen;
+        resolution = agaResolution;
+        depthIndex = 0;
+        fullscreen = true;
+    }
+    else
+    {
+        agaResolution = resolution;
+        resolution = rtgResolution;
+        depthIndex = rtgDepth;
+        fullscreen = rtgFull;
+    }
+    useAGA = aga;
+}
+
+// Return the current width in the selected driver's mode list.
+static int modeWidth( )
+{
+    return useAGA ? agaModes[resolution].w : sizes[resolution][0];
+}
+
+// Return the current height in the selected driver's mode list.
+static int modeHeight( )
+{
+    return useAGA ? agaModes[resolution].h : sizes[resolution][1];
+}
+
+// Count the screen configurations used by a suite.
+static int modeCount( )
+{
+    return useAGA ? int( agaModes.size( ) ) : screenModes;
+}
+
 static bool integerRenderer = true;
 static Visibility visibility = Visibility::ZBuffer;
 static bool backfaceCulling = true;
@@ -390,11 +441,24 @@ static void reloadHistory( )
     latestSize = -1;
 }
 
+// Separate indexed AGA screens from equally sized RTG screens.
+static int screenKey( )
+{
+    return useAGA ? screenModes + resolution : resolution * 6 + depthIndex * 2 + int( fullscreen );
+}
+
 // Encode the current graphics settings as a mode ID.
 static int selectedMode( )
 {
-    return resolution * 6 + depthIndex * 2 + int( fullscreen ) + int( integerRenderer ) * 42 +
-           int( visibility == Visibility::Faces ) * 84 + int( backfaceCulling ) * 168;
+    int settings = int( integerRenderer ) + 2 * int( visibility == Visibility::Faces ) +
+                   4 * int( backfaceCulling );
+    return screenKey( ) * 8 + settings;
+}
+
+// Older on-screen software measurements always used RTG.
+static bool agaResult( const Record &r )
+{
+    return r[7].find( "; output=AGA" ) != std::string::npos;
 }
 
 // Update the most recent result for a test and mode.
@@ -403,8 +467,9 @@ static void updateLatest( long row, const Record &r )
     for ( int i = 0; i < testCount; i++ )
         if ( testNameMatches( i, r[2] ) && r[19] == tests[i].unit )
         {
-            if ( graphicsTest( i ) && (atoi( r[10].c_str( ) )!=sizes[resolution][0]||
-                                         atoi( r[11].c_str( ) )!=sizes[resolution][1]||
+            if ( graphicsTest( i ) && (agaResult( r )!=useAGA||
+                                         atoi( r[10].c_str( ) )!=modeWidth( )||
+                                         atoi( r[11].c_str( ) )!=modeHeight( )||
                                          atoi( r[12].c_str( ) )!=depths[depthIndex]||
                                          atoi( r[16].c_str( ) )!=int( fullscreen )) )
                 continue;
@@ -531,6 +596,85 @@ static bool pollCancel( )
     return cancel;
 }
 
+// Check the active SDL driver independently of the selected benchmark output.
+static bool videoDriver( const char *name )
+{
+    char driver[32];
+    return SDL_VideoDriverName( driver, sizeof( driver ) ) && !strcmp( driver, name );
+}
+
+// Copy the native PAL or NTSC modes before SDL frees the driver's mode list.
+static bool detectOutputs( )
+{
+    agaUI = videoDriver( "AGA" );
+    if ( !agaUI && !aga_available( ) )
+    {
+        return true;
+    }
+    if ( agaUI || SDL_VideoInit( "AGA", 0 ) == 0 )
+    {
+        SDL_Rect **modes = SDL_ListModes( nullptr, SDL_FULLSCREEN | SDL_HWPALETTE );
+        if ( modes && modes != (SDL_Rect **)-1 )
+        {
+            for ( int i = 0; modes[i]; ++i )
+            {
+                agaModes.push_back( *modes[i] );
+            }
+            std::reverse( agaModes.begin( ), agaModes.end( ) );
+        }
+        for ( int i = 0; i < int( agaModes.size( ) ); ++i )
+        {
+            if ( agaModes[i].w == 320 && agaModes[i].h == 256 )
+            {
+                agaResolution = i;
+            }
+        }
+    }
+    if ( !agaUI )
+    {
+        return SDL_VideoInit( "CGX", 0 ) == 0;
+    }
+    if ( agaModes.empty( ) )
+    {
+        SDL_SetError( "No native AGA screen modes" );
+        return false;
+    }
+    selectOutput( true );
+    uiWidth = modeWidth( );
+    uiHeight = modeHeight( );
+    uiDepth = 8;
+    return true;
+}
+
+// Recreate the video subsystem only when crossing between RTG and AGA.
+static bool activateVideo( bool aga )
+{
+    const char *name = aga ? "AGA" : "CGX";
+    if ( videoDriver( name ) )
+    {
+        return true;
+    }
+    if ( display && (display->flags&SDL_RESIZABLE) )
+    {
+        uiMaximized = window_remember_size( );
+    }
+    framePresenter.invalidate( );
+    ui.release( );
+    display = nullptr;
+    if ( SDL_VideoInit( name, 0 ) < 0 )
+    {
+        return false;
+    }
+    SDL_EnableUNICODE( 1 );
+    SDL_EnableKeyRepeat( SDL_DEFAULT_REPEAT_DELAY, SDL_DEFAULT_REPEAT_INTERVAL );
+    if ( !aga )
+    {
+        window_load_icon( );
+        SDL_EventState( SDL_SYSWMEVENT, SDL_ENABLE );
+    }
+    return true;
+}
+
 // Switch the SDL display to the requested mode.
 static SDL_Surface *setmode( int w, int h, int b, bool full, bool resizable = false )
 {
@@ -544,6 +688,10 @@ static SDL_Surface *setmode( int w, int h, int b, bool full, bool resizable = fa
     framePresenter.invalidate( );
     ui.release( );
     Uint32 flags = SDL_SWSURFACE | (full ? SDL_FULLSCREEN : 0) | (resizable ? SDL_RESIZABLE : 0);
+    if ( full && b == 8 && videoDriver( "AGA" ) )
+    {
+        flags |= SDL_HWPALETTE;
+    }
     SDL_Surface *s = SDL_SetVideoMode( w, h, b, flags );
     if ( s && !full && !resizable )
     {
@@ -630,6 +778,20 @@ static bool show( Canvas &c )
 // Open the benchmark interface.
 static bool openUI( )
 {
+    if ( !activateVideo( agaUI ) )
+    {
+        return false;
+    }
+    if ( agaUI )
+    {
+        if ( !setmode( uiWidth, uiHeight, 8, true ) )
+        {
+            return false;
+        }
+        ui.attach( display );
+        drawUI( );
+        return true;
+    }
     bool opening = !display || !(display->flags&SDL_RESIZABLE);
     if ( opening )
         window_prepare_zoom( uiMaximized );
@@ -662,7 +824,7 @@ static bool restore( )
         return true;
     // A failed mode switch can leave the driver holding a partially opened screen.
     // Start again with the minimum client, including when restoring a maximized UI.
-    logline( "Retrying UI at 280x180 after video/allocation failure" );
+    logline( "Retrying UI after video/allocation failure" );
     ui.release( );
     display = nullptr;
     SDL_QuitSubSystem( SDL_INIT_VIDEO );
@@ -670,11 +832,14 @@ static bool restore( )
         return false;
     SDL_EnableUNICODE( 1 );
     SDL_EnableKeyRepeat( SDL_DEFAULT_REPEAT_DELAY, SDL_DEFAULT_REPEAT_INTERVAL );
-    window_load_icon( );
-    SDL_EventState( SDL_SYSWMEVENT, SDL_ENABLE );
-    uiMaximized = false;
-    uiWidth = 280;
-    uiHeight = 180;
+    if ( !agaUI )
+    {
+        window_load_icon( );
+        SDL_EventState( SDL_SYSWMEVENT, SDL_ENABLE );
+        uiMaximized = false;
+        uiWidth = 280;
+        uiHeight = 180;
+    }
     return openUI( );
 }
 struct DisplayScope {
@@ -720,13 +885,13 @@ static Result baseResult( int i )
     r.graphics = hw.graphics;
     r.audio = hw.audio;
     r.target = BENCH_TARGET
-        "; GCC " __VERSION__ "; O2; hard-float; no LTO; SDL12-RTG r12";
+        "; GCC " __VERSION__ "; O2; hard-float; no LTO; SDL12-RTG 1.2.15 r13";
     if ( !glTest( i ) )
         r.target += "; native32; static-pixel-layout";
     r.target += "; DruidFire " DRUIDFIRE_VERSION " build " AB_STRING( DRUIDFIRE_BUILD ) " (" DRUIDFIRE_REVISION ")";
     r.target += "; " + std::string( hw.system ) + "; Chip RAM " + number( hw.chip_kib ) +
                 " KiB; Fast RAM " + number( hw.fast_kib ) + " KiB";
-    if ( hw.vram_kib )
+    if ( hw.vram_kib && !(useAGA&&graphicsTest( i )) )
     {
         r.target += "; VRAM " + number( hw.vram_kib ) + " KiB";
     }
@@ -737,10 +902,18 @@ static Result baseResult( int i )
             r.test += " (offscreen)";
             r.target += "; output=offscreen";
         }
+        else if ( !glTest( i ) )
+        {
+            r.target += useAGA ? "; output=AGA" : "; output=RTG";
+            if ( useAGA )
+            {
+                r.graphics = "AGA";
+            }
+        }
         if ( !glTest( i ) )
             r.target += "; texture-layout=native-v1";
-        r.rw = sizes[resolution][0];
-        r.rh = sizes[resolution][1];
+        r.rw = modeWidth( );
+        r.rh = modeHeight( );
         r.rb = depths[depthIndex];
         r.fullscreen = fullscreen;
         if ( consoleOnly && i == firstVisual + vis::Geiss )
@@ -974,7 +1147,7 @@ static Result executeTest( int i, bool keepDisplay )
         }
         else
         {
-            if ( !setmode( r.rw, r.rh, r.rb, fullscreen ) )
+            if ( !activateVideo( useAGA ) || !setmode( r.rw, r.rh, r.rb, fullscreen ) )
             {
                 r.status = "SKIPPED";
                 r.detail = SDL_GetError( );
@@ -1164,8 +1337,11 @@ static Result executeTest( int i, bool keepDisplay )
             if ( consoleOnly )
                 r.detail += "; offscreen CPU raster";
             else
-                r.detail += (surface.active( ) || packedRoto) ? "; CPU raster directly on SDL software surface + RTG"
-                                              : "; CPU raster in target pixel format + surface copy + RTG";
+            {
+                r.detail += (surface.active( ) || packedRoto) ? "; CPU raster directly on SDL software surface"
+                                                             : "; CPU raster in target pixel format + surface copy";
+                r.detail += useAGA ? " + AGA" : " + RTG";
+            }
             if ( !consoleOnly )
                 r.detail += "; fps includes polling; render/present separate";
             if ( isDemo && demo::dotTest( effect ) )
@@ -1433,7 +1609,7 @@ static int testPasses( int type, int id, bool sweep )
     {
         return 0;
     }
-    return sweep && graphicsTest( id ) ? screenModes : 1;
+    return sweep && graphicsTest( id ) ? modeCount( ) : 1;
 }
 
 // Run the tests in the selected group.
@@ -1455,9 +1631,13 @@ static void runGroup( int type, bool sweep = false, bool interactive = false )
     {
         groupTotal += testPasses( type, i, sweep );
     }
-    for ( int pass = 0; pass < (sweep ? screenModes : 1) && !cancel && !quit && ok; ++pass )
+    for ( int pass = 0; pass < (sweep ? modeCount( ) : 1) && !cancel && !quit && ok; ++pass )
     {
-        if ( sweep )
+        if ( sweep && useAGA )
+        {
+            resolution = pass;
+        }
+        else if ( sweep )
         {
             resolution = pass / 6;
             depthIndex = pass % 3;
@@ -1613,12 +1793,23 @@ static void action( int id )
         message = "Edit the name, then click Send.";
         return;
     }
+    if ( id == 254 && !agaUI && !agaModes.empty( ) )
+    {
+        selectOutput( !useAGA );
+        message = useAGA ? "AGA: 8-bit fullscreen. OpenGL requires RTG." : "RTG settings restored.";
+    }
     if ( id == 201 )
-        resolution = (resolution+1) % 7;
-    if ( id == 202 )
+    {
+        resolution = (resolution+1) % (useAGA ? modeCount( ) : rtgSizes);
+    }
+    if ( id == 202 && !useAGA )
+    {
         depthIndex = (depthIndex+1) % 3;
-    if ( id == 203 )
+    }
+    if ( id == 203 && !useAGA )
+    {
         fullscreen = !fullscreen;
+    }
     if ( id == 204 )
     {
         static constexpr int seconds[] = { 1, 3, 5, 10, 15, 30, 60 };
@@ -2182,7 +2373,7 @@ int main( int argc, char **argv )
     logfile = fopen( "last-run.log", "w" );
     if ( logfile )
         setvbuf( logfile, 0, _IONBF, 0 );
-    if ( SDL_Init( SDL_INIT_VIDEO | SDL_INIT_TIMER ) < 0 )
+    if ( SDL_Init( SDL_INIT_VIDEO | SDL_INIT_TIMER ) < 0 || !detectOutputs( ) )
     {
         logline( SDL_GetError( ) );
         return 20;
@@ -2192,8 +2383,11 @@ int main( int argc, char **argv )
         CsvFile config( "PROGDIR:server.txt" );
         onlineEnabled = config.f != nullptr;
     }
-    window_load_icon( );
-    SDL_EventState( SDL_SYSWMEVENT, SDL_ENABLE );
+    if ( !agaUI )
+    {
+        window_load_icon( );
+        SDL_EventState( SDL_SYSWMEVENT, SDL_ENABLE );
+    }
     desktopDepth = SDL_GetVideoInfo( )->vfmt->BitsPerPixel;
     if ( !uiDepth )
         uiDepth = desktopDepth;
